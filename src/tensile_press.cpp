@@ -6,14 +6,16 @@
 namespace tensile {
 namespace {
 constexpr float r=.022f, pitch=2*r;
-constexpr uint32_t weave=0, payload=1, frame=2, receiver=3, rib=4, lug=5;
+constexpr uint32_t weave=0, payload=1, frame=2, receiver=3, rib=4, lug=5, seam=6;
 constexpr int cargoSize=27;
 constexpr Vec3 front{.478f,.82f,0};
-Scene build() {
+Scene build(Chamber chamber) {
+    const bool bridge=chamber==Chamber::Bridge;
+    const Vec3 end=bridge?Vec3{.478f,1.10f,0}:front;
     Scene s;
     s.boxMin={-1.05f,0,-.55f}; s.boxMax={1.45f,1.7f,.55f};
     s.substeps=16;
-    s.matCount=6;
+    s.matCount=bridge?7:6;
     auto material=[&](uint32_t id,const char* name,float red,float green,float blue,float friction,float mass,float stiff,float strain) {
         auto& m=s.mat[id]; m.color[0]=red; m.color[1]=green; m.color[2]=blue;
         m.friction=friction; m.density=mass; m.linkStiffness=stiff; m.linkBreak=strain;
@@ -25,7 +27,11 @@ Scene build() {
     material(receiver,"Catcher",.30f,.65f,.43f,.67f,1,1e7f,0);
     material(rib,"Interlock rib",.78f,.29f,.22f,.56f,1,1e7f,0);
     material(lug,"Draw bar",.55f,.77f,.78f,.30f,1,1e7f,0);
-    s.grips={{front},{{.52f,.61f,0}}};
+    if(bridge) {
+        material(seam,"Sacrificial seam",.86f,.42f,.18f,.31f,.65f,6e5f,.16f);
+        s.mat[weave].linkBreak=.92f;
+        s.grips={{end}};
+    } else s.grips={{front},{{.52f,.61f,0}}};
     std::array<std::vector<Link>,64> groups;
     std::vector<uint64_t> used;
     auto add=[&](float x,float y,float z,uint32_t m,uint32_t flags=0) {
@@ -44,31 +50,40 @@ Scene build() {
     constexpr int nx=30,nz=13;
     for(int z=0;z<nz;z++) for(int x=0;x<nx;x++) {
         float t=x/float(nx-1);
-        float y=.82f-.24f*std::sin(t*3.14159265f)+.105f*std::sin(t*3.14159265f)*(z-6)*(z-6)/36.f;
-        add(front.x+(x-nx+1)*pitch,y,(z-6)*pitch,x==nx-1?lug:weave,
+        float y=bridge?1.10f-.025f*std::sin(t*3.14159265f):
+            .82f-.24f*std::sin(t*3.14159265f)+.105f*std::sin(t*3.14159265f)*(z-6)*(z-6)/36.f;
+        add(end.x+(x-nx+1)*pitch,y,(z-6)*pitch,x==nx-1?lug:weave,
             x==0?kFlagPinned:x==nx-1?heldBy(0):0);
     }
     for(auto d: {std::array{1,0}, {0,1},{1,1},{1,-1},{2,0},{0,2}}) {
         for(int z=0;z<nz;z++) for(int x=0;x<nx;x++) {
             int X=x+d[0],Z=z+d[1];
-            if(X>=0&&X<nx&&Z>=0&&Z<nz) link(z*nx+x,Z*nx+X,weave);
+            if(X>=0&&X<nx&&Z>=0&&Z<nz) link(z*nx+x,Z*nx+X,(bridge&&((x<15)!=(X<15)))?seam:weave);
         }
     }
     const auto cargoStart=uint32_t(s.pos.size());
     for(int z=0;z<3;z++) for(int y=0;y<3;y++) for(int x=0;x<3;x++)
-        add(-.292f+x*pitch,.67f+y*pitch,(z-1)*pitch,payload);
+        add((bridge?-.204f:-.292f)+x*pitch,(bridge?1.145f:.67f)+y*pitch,(z-1)*pitch,payload);
     for(unsigned i=0;i<cargoSize;i++) for(unsigned j=i+1;j<cargoSize;j++) {
         const auto a=s.pos[cargoStart+i],b=s.pos[cargoStart+j];
         if(std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)<pitch*1.75f) link(cargoStart+i,cargoStart+j,payload);
     }
-    for(int z=-6;z<=6;z++) for(int y=0;y<16;y++)
-        add(front.x-(nx-1)*pitch,.13f+y*pitch,z*pitch,frame,kFlagPinned);
-    for(int z=-7;z<=7;z++) for(int x=0;x<17;x++) {
-        add(.47f+x*pitch,.115f,z*pitch,receiver,kFlagPinned);
-        for(int y=1;y<7;y++) if(x==16||std::abs(z)==7) add(.47f+x*pitch,.115f+y*pitch,z*pitch,receiver,kFlagPinned);
+    for(int z=-6;z<=6;z++) for(int y=0;y<(bridge?23:16);y++)
+        add(end.x-(nx-1)*pitch,.13f+y*pitch,z*pitch,frame,kFlagPinned);
+    if(bridge) {
+        for(int z=-8;z<=8;z++) for(int x=0;x<38;x++) {
+            add(-.76f+x*pitch,.115f,z*pitch,receiver,kFlagPinned);
+            for(int y=1;y<8;y++) if(x==0||x==37||std::abs(z)==8)
+                add(-.76f+x*pitch,.115f+y*pitch,z*pitch,receiver,kFlagPinned);
+        }
+    } else {
+        for(int z=-7;z<=7;z++) for(int x=0;x<17;x++) {
+            add(.47f+x*pitch,.115f,z*pitch,receiver,kFlagPinned);
+            for(int y=1;y<7;y++) if(x==16||std::abs(z)==7) add(.47f+x*pitch,.115f+y*pitch,z*pitch,receiver,kFlagPinned);
+        }
+        for(int z=-6;z<=6;z++) for(int y=0;y<9;y++)
+            add(.52f,.34f+y*pitch,z*pitch,rib,heldBy(1));
     }
-    for(int z=-6;z<=6;z++) for(int y=0;y<9;y++)
-        add(.52f,.34f+y*pitch,z*pitch,rib,heldBy(1));
     s.groupStart={0};
     for(auto& g:groups) if(!g.empty()) {
         s.links.insert(s.links.end(),g.begin(),g.end());
@@ -77,7 +92,7 @@ Scene build() {
     return s;
 }
 }
-SlingPress::SlingPress():scene_(build()) {
+SlingPress::SlingPress(Chamber chamber):chamber_(chamber),scene_(build(chamber)) {
     sim_.load(scene_,true);
     sim_.snapshot(particles_);
 }
@@ -96,6 +111,14 @@ std::vector<uint32_t> SlingPress::brokenMask() {
     std::vector<uint32_t> result((scene_.links.size()+31)/32);
     sim_.stageBroken(result.data()); sim_.finish(); return result;
 }
+Vec3 SlingPress::drawPose(float value) const {
+    if(chamber_==Chamber::Bridge) return {.478f+.58f*value,1.10f-.12f*value,0};
+    const float stroke=std::min(value/.92f,1.f);
+    return {.478f+.15f*stroke+1.40f*std::max(value-1.16f,0.f),.82f-.59f*stroke,0};
+}
+uint32_t SlingPress::seamLinks() const {
+    uint32_t n=0; for(const auto& l:scene_.links) n+=l.material==seam; return n;
+}
 void SlingPress::release() {
     if(frame_.result==Result::Ready || frame_.result==Result::Drawing) frame_.result=Result::Released;
 }
@@ -105,28 +128,32 @@ void SlingPress::advance() {
     if(frame_.result==Result::Released) {open_=std::min(1.f,open_+.018f); ++flight_;}
     SimParams p; p.boxMin=scene_.boxMin;p.boxMax=scene_.boxMax;
     p.dt=1.f/(60*scene_.substeps); p.sleeping=false; p.reproducible=true;
-    p.airDrag=.4f; p.gripCount=2;
-    p.grips[0]=scene_.grips[0]; p.grips[1]=scene_.grips[1];
-    const float stroke=std::min(draw_/.92f,1.f);
-    p.grips[0].center.x+=.15f*stroke+1.40f*std::max(draw_-1.16f,0.f);
-    p.grips[0].center.y-=.59f*stroke;
-    p.grips[1].center.y+=.73f*open_;
+    const bool bridge=chamber_==Chamber::Bridge;
+    p.airDrag=.4f; p.gripCount=bridge?1:2;
+    p.grips[0]=scene_.grips[0];p.grips[0].center=drawPose(draw_);
+    if(!bridge){ p.grips[1]=scene_.grips[1]; p.grips[1].center.y+=.73f*open_; }
     std::copy_n(scene_.mat,kMaxMaterials,p.mat);
     sim_.step(p,scene_.substeps);
     sim_.snapshot(particles_);
     frame_.broken=sim_.stats().brokenLinks;
+    frame_.seamBroken=0;
+    if(bridge&&frame_.broken) {
+        const auto bits=brokenMask();
+        for(size_t i=0;i<scene_.links.size();++i)
+            if(scene_.links[i].material==seam&&(bits[i/32]&(1u<<(i%32)))) ++frame_.seamBroken;
+    }
     frame_.inside=0;frame_.speed=0;frame_.cargo={};
     unsigned found=0;
     for(const auto& v:particles_) if(v.source==1 && v.material==payload) {
         ++found;
         const auto c=v.position;
-        frame_.inside+=(c.x>.49f&&c.x<1.16f&&c.y>.10f&&c.y<.31f&&std::abs(c.z)<.27f);
+        frame_.inside+=bridge?(c.x>-.70f&&c.x<.80f&&c.y>.10f&&c.y<.32f&&std::abs(c.z)<.29f):(c.x>.49f&&c.x<1.16f&&c.y>.10f&&c.y<.31f&&std::abs(c.z)<.27f);
         frame_.speed=std::max(frame_.speed,std::hypot(v.velocity.x,v.velocity.y,v.velocity.z));
         frame_.cargo.x+=c.x/cargoSize;frame_.cargo.y+=c.y/cargoSize;frame_.cargo.z+=c.z/cargoSize;
     }
-    if(frame_.broken>12) frame_.result=Result::Torn;
+    if((!bridge&&frame_.broken>12)||(bridge&&frame_.broken>frame_.seamBroken)) frame_.result=Result::Torn;
     else if(frame_.result==Result::Released) {
-        held_=found==cargoSize&&frame_.inside==cargoSize&&frame_.speed<.18f?held_+1:0;
+        held_=found==cargoSize&&frame_.inside==cargoSize&&frame_.speed<.18f&&(!bridge||(frame_.seamBroken==seamLinks()&&frame_.broken==frame_.seamBroken))?held_+1:0;
         if(held_>=20) frame_.result=Result::Seated;
         else if(flight_>480) frame_.result=Result::Missed;
     }

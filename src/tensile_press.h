@@ -2,14 +2,16 @@
 #include "sim.h"
 
 namespace tensile {
+enum class Chamber { Sling, Bridge };
 enum class Result { Ready, Drawing, Released, Seated, Torn, Missed };
 struct Frame {
     Vec3 cargo{};
-    uint32_t inside=0, broken=0;
+    uint32_t inside=0, broken=0, seamBroken=0;
     float speed=0;
     Result result=Result::Ready;
 };
 class SlingPress {
+    Chamber chamber_;
     Scene scene_;
     Sim sim_;
     Frame frame_;
@@ -17,12 +19,15 @@ class SlingPress {
     float draw_=0, desired_=0, open_=0;
     int held_=0, flight_=0;
 public:
-    SlingPress();
+    explicit SlingPress(Chamber chamber=Chamber::Sling);
     void reset();
     void drawBy(float delta);
     void setDraw(float value);
     void release();
     void advance();
+    Chamber chamber() const { return chamber_; }
+    Vec3 drawPose(float value) const;
+    uint32_t seamLinks() const;
     const Frame& frame() const { return frame_; }
     float draw() const { return draw_; }
     float target() const { return desired_; }

@@ -33,6 +33,15 @@ int main() try {
         ok &= g.stats().badParticles==0;
         ok &= g.frame().result==trial.expected;
     }
+    SlingPress b(Chamber::Bridge);
+    std::printf("bridge particles=%zu links=%zu seam=%u\n",b.scene().pos.size(),b.scene().links.size(),b.seamLinks());
+    for(float target:{0.f,.15f,.65f,1.f,1.3f}) {
+        b.reset(); for(int i=0;i<70;i++) b.advance();
+        b.setDraw(target); for(int i=0;i<220;i++) b.advance();
+        auto report=[&](int i){auto f=b.frame();std::printf("bridge draw=%.2f tick=%d state=%d cargo=(%.3f %.3f %.3f) inside=%u broken=%u seam=%u speed=%.3f bad=%u\n", target,i,int(f.result),f.cargo.x,f.cargo.y,f.cargo.z,f.inside,f.broken,f.seamBroken,f.speed,b.stats().badParticles);};
+        report(-1); bool holds=target<.16f; ok &= holds?(b.frame().broken==0&&b.frame().inside==0&&b.frame().cargo.y>1.f):(b.frame().seamBroken==63&&b.frame().broken==63&&b.frame().inside==27); b.release(); for(int i=0;i<490;i++){b.advance();if(i%120==0)report(i);if(int(b.frame().result)>=int(Result::Seated)){report(i);break;}}
+        ok &= b.stats().badParticles==0 && b.frame().result==(holds?Result::Missed:Result::Seated);
+    }
     return ok?0:1;
 } catch(const std::exception& e) {
     std::fprintf(stderr,"%s\n",e.what()); return 2;
