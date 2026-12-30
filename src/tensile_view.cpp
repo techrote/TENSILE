@@ -24,13 +24,13 @@ constexpr COLORREF bg=RGB(16,21,26), muted=RGB(164,180,184), pale=RGB(227,231,22
 enum class UiAction { Primary, Pause, View, Cutaway, Strain, Retry };
 struct Layout {
     int hudTop;
-    std::array<RECT,6> tabs;
+    std::array<RECT,7> tabs;
     std::array<RECT,6> buttons;
 };
 Layout layout(int w,int h) {
     Layout l{};l.hudTop=std::max(200,h-184);
-    const int tabWidth=std::min(154,(w-60)/6);
-    for(int i=0;i<6;i++) l.tabs[i]={18+i*(tabWidth+8),35,18+i*(tabWidth+8)+tabWidth,64};
+    const int tabWidth=std::min(154,(w-36-6*8)/7);
+    for(int i=0;i<7;i++) l.tabs[i]={18+i*(tabWidth+8),35,18+i*(tabWidth+8)+tabWidth,64};
     const int top=h-42,bottom=h-10,gap=6,primary=std::max(135,w/5);
     l.buttons[0]={18,top,18+primary,bottom};
     const int start=18+primary+gap,rest=w-18-start-4*gap;
@@ -42,6 +42,7 @@ struct View {
     std::unique_ptr<tensile::SlingPress> game;
     tensile::RigRecipe authored=tensile::workshopRecipe();
     int selectedTab=0,cascadeMode=0;
+    bool lightCounterweight=false;
     bool dragging=false, paused=false, up=false, down=false, liftUp=false, liftDown=false, lowerUp=false, lowerDown=false, fine=false, showStrain=true, cutaway=true;
     int originX=0, originY=0, camera=2;
     float originTarget=0, dragScale=1, scale=1, zoom=1;
@@ -52,6 +53,7 @@ struct View {
     std::chrono::steady_clock::time_point last=std::chrono::steady_clock::now();
     bool transfer() const {return game->chamber()==Chamber::Transfer;}
     bool cascade() const {return game->chamber()==Chamber::Cascade;}
+    bool counterweight() const {return game->chamber()==Chamber::Counterweight;}
     bool twoGrip() const {return transfer()||cascade();}
     float target() const {return twoGrip()&&liftSelected?game->liftTarget():game->target();}
     void setTarget(float value) {if(twoGrip()&&liftSelected)game->setLift(value);else game->setDraw(value); }
@@ -59,8 +61,8 @@ struct View {
     bool rebound() const {return game->chamber()==Chamber::Rebound;}
     void selectTab(int tab) {
         stopInput();game.reset();
-        game=tab==3?std::make_unique<tensile::SlingPress>(authored):tab==5?std::make_unique<tensile::SlingPress>(tensile::cascadeRecipe(cascadeMode)):std::make_unique<tensile::SlingPress>(tab==4?Chamber::Rebound:Chamber(tab));
-        selectedTab=tab;paused=false;carry=0;camera=2;liftSelected=false;zoom=1;handleVisible=liftVisible=false;
+        game=tab==6?std::make_unique<tensile::SlingPress>(tensile::counterweightRecipe(lightCounterweight)):tab==3?std::make_unique<tensile::SlingPress>(authored):tab==5?std::make_unique<tensile::SlingPress>(tensile::cascadeRecipe(cascadeMode)):std::make_unique<tensile::SlingPress>(tab==4?Chamber::Rebound:Chamber(tab));
+        selectedTab=tab;paused=false;carry=0;camera=tab==6?1:2;liftSelected=false;zoom=1;handleVisible=liftVisible=false;
     }
     bool canDraw() const {return game->frame().result==Result::Ready||game->frame().result==Result::Drawing;}
     void stopInput() { dragging=false; up=down=liftUp=liftDown=lowerUp=lowerDown=fine=false; }
@@ -80,7 +82,7 @@ struct View {
     }
     const wchar_t* primaryLabel() const {
         if(paused) return L"RESUME (P)";
-        if(canDraw()) return cascade()?L"ASSESS (SPACE)":rebound()?L"RELEASE (SPACE)":bridge()||transfer()?L"LOCK (SPACE)":L"OPEN RIB (SPACE)";
+        if(canDraw()) return counterweight()?L"ASSESS (SPACE)":cascade()?L"ASSESS (SPACE)":rebound()?L"RELEASE (SPACE)":bridge()||transfer()?L"LOCK (SPACE)":L"OPEN RIB (SPACE)";
         if(transfer()&&game->frame().result==Result::Missed&&game->frame().broken==0) return L"REOPEN (U)";
         if(game->frame().result==Result::Released) return rebound()?L"REBOUND...":L"SETTLING...";
         if(game->frame().result==Result::Seated) return L"COMPLETE";
@@ -88,7 +90,7 @@ struct View {
     }
     bool clickUi(int x,int y,int w,int h) {
         const auto l=layout(w,h);
-        for(int i=0;i<6;i++) if(contains(l.tabs[i],x,y)) {
+        for(int i=0;i<7;i++) if(contains(l.tabs[i],x,y)) {
             if(selectedTab!=i) selectTab(i);
             return true;
         }
@@ -99,7 +101,7 @@ struct View {
                 break;
             case UiAction::Pause:key('P',true);break;
             case UiAction::View:key('C',true);break;
-            case UiAction::Cutaway:key(cascade()?'M':'X',true);break;
+            case UiAction::Cutaway:key((cascade()||counterweight())?'M':'X',true);break;
             case UiAction::Strain:key('T',true);break;
             case UiAction::Retry:key('R',true);break;
             }
@@ -137,6 +139,8 @@ struct View {
         if(k=='4'||k==VK_F4) {selectTab(3);return;}
         if(k=='5'||k==VK_F5) {selectTab(4);return;}
         if(k=='6'||k==VK_F6) {selectTab(5);return;}
+        if(k=='7'||k==VK_F7) {selectTab(6);return;}
+        if(k=='M'&&counterweight()) {lightCounterweight=!lightCounterweight;selectTab(6);return;}
         if(k=='M'&&cascade()) {cascadeMode=(cascadeMode+1)%3;selectTab(5);return;}
         if(k==VK_TAB&&twoGrip()) {stopInput();liftSelected=!liftSelected;return;}
         if(k=='R') {stopInput();game->reset();paused=false;carry=0;}
@@ -208,7 +212,7 @@ struct View {
             float z=minZ+i*(maxZ-minZ)/10;
             line(project({minX,ground,z}),project({maxX,ground,z}),RGB(38,49,56));
         }
-        if(!rebound()&&!cascade()){
+        if(!rebound()&&!cascade()&&!counterweight()){
             line(project({topRight.x,ground,topRight.z}),project(topRight),RGB(67,77,89),7);
             line(project(topRight),project(topLeft),RGB(67,77,89),7);
         }
@@ -219,7 +223,7 @@ struct View {
         for(auto& p:particles) {
             ordered.push_back(&p);
             if(p.id>0 && p.id<=byId.size()) byId[p.id-1]=&p;
-            if(p.material==(cascade()?4:5)) {bar.x+=p.position.x;bar.y+=p.position.y;bar.z+=p.position.z;++bars;}
+            if(p.material==(counterweight()?3:cascade()?4:5)) {bar.x+=p.position.x;bar.y+=p.position.y;bar.z+=p.position.z;++bars;}
             if(twoGrip()&&p.material==(cascade()?5:6)){lift.x+=p.position.x;lift.y+=p.position.y;lift.z+=p.position.z;++lifts;}
         }
         handleVisible=bars>0;liftVisible=lifts>0;
@@ -238,9 +242,9 @@ struct View {
             if(!byId[l.a]||!byId[l.b]) continue;
             Vec3 a=byId[l.a]->position,b=byId[l.b]->position;
             float strain=std::max(0.f,std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)/l.rest-1.f);
-            float tension=rebound()?(l.material==0?strain/.75f:l.material==4?strain/.035f:strain/.20f):cascade()?strain/(scene.mat[l.material].linkBreak>0?scene.mat[l.material].linkBreak:.25f):strain/scene.mat[l.material].linkBreak;
+            float tension=rebound()?(l.material==0?strain/.75f:l.material==4?strain/.035f:strain/.20f):counterweight()?strain/.25f:cascade()?strain/(scene.mat[l.material].linkBreak>0?scene.mat[l.material].linkBreak:.25f):strain/scene.mat[l.material].linkBreak;
             peak=std::max(tension,peak);
-            if(!rebound()&&l.rest>.056f) continue; // show only nearest warp/weft, not redundant support links
+            if(!rebound()&&l.rest>.056f&&(!counterweight()||l.rest<.40f)) continue; // show only nearest warp/weft, not redundant support links
             COLORREF c=l.material==6?RGB(222,121,50):l.material==4?RGB(239,161,77):l.material==7?RGB(94,155,116):RGB(54,128,134);
             if(showStrain) c=tension>.72f?RGB(244,106,52):tension>.38f?RGB(216,183,76):c;
             line(project(a),project(b),c,l.material==6?3:2);
@@ -257,24 +261,24 @@ struct View {
         const float catchLeft=recipe.catcherX,catchRight=recipe.catcherX+(recipe.catcherColumns-1)*.044f;
         const float catchHeight=recipe.catcherY+(recipe.catcherWallRows-1)*.044f;
         auto isCatchCargo=[&](const ParticleSample* p){
-            return !rebound()&&!cascade()&&p->material==1&&p->position.x>catchLeft&&p->position.x<catchRight&&p->position.y<catchHeight&&std::abs(p->position.z-catchZ)<rimZ;
+            return !rebound()&&!cascade()&&!counterweight()&&p->material==1&&p->position.x>catchLeft&&p->position.x<catchRight&&p->position.y<catchHeight&&std::abs(p->position.z-catchZ)<rimZ;
         };
         // The inspection cutaway renders the original solver particles, not a proxy payload.
         // The front wall remains physical; its outline is drawn below.
         auto particle=[&](const ParticleSample* p) {
             // View-only cutaway of the near catcher face. Native contacts stay intact.
-            if(!rebound()&&!cascade()&&cutaway&&p->material==3&&p->position.y>recipe.catcherY+.03f&&std::abs(p->position.z-nearZ)<.015f) return;
+            if(!rebound()&&!cascade()&&!counterweight()&&cutaway&&p->material==3&&p->position.y>recipe.catcherY+.03f&&std::abs(p->position.z-nearZ)<.015f) return;
             if(cascade()&&cutaway&&p->material==3&&p->position.z*(camera==2?-1.f:1.f)>.94f) return;
             if(rebound()&&cutaway&&p->material==2&&p->position.x>1.60f&&p->position.z*(camera==2?-1.f:1.f)>.48f) return;
             auto q=project(p->position); int radius=std::max(2,int(scale*p->radius+(p->material==1?1.3f:.4f)));
-            if(p->material==0||p->material==7) radius=std::max(2,radius/2);
+            if(!counterweight()&&(p->material==0||p->material==7)) radius=std::max(2,radius/2);
             SelectObject(buf,brushes[p->material]);Ellipse(buf,q.x-radius,q.y-radius,q.x+radius+1,q.y+radius+1);
         };
         for(const auto* p:ordered) if(!cutaway||!isCatchCargo(p)) particle(p);
         if(cutaway) for(const auto* p:ordered) if(isCatchCargo(p)) particle(p);
         SelectObject(buf,normalBrush);SelectObject(buf,normalPen);
         for(auto b:brushes) if(b) DeleteObject(b);
-        if(cutaway&&!rebound()&&!cascade()) {
+        if(cutaway&&!rebound()&&!cascade()&&!counterweight()) {
             line(project({catchLeft,catchHeight,nearZ}),project({catchRight,catchHeight,nearZ}),RGB(76,124,96),1);
             line(project({catchLeft,recipe.catcherY,nearZ}),project({catchLeft,catchHeight,nearZ}),RGB(76,124,96),1);
             line(project({catchRight,recipe.catcherY,nearZ}),project({catchRight,catchHeight,nearZ}),RGB(76,124,96),1);
@@ -287,7 +291,7 @@ struct View {
                 line(project(byId[l.a]->position),project(byId[l.b]->position),RGB(241,141,57),3);
             }
         }
-        if(!rebound()&&!cascade())line(project(topRight),handle,RGB(132,128,102));
+        if(!rebound()&&!cascade()&&!counterweight())line(project(topRight),handle,RGB(132,128,102));
         auto cueArrow=[&](POINT p,int dx,int dy,const wchar_t* name,COLORREF colour) {
             const int r=gripRadius();
             POINT a{p.x+dx*(r+6),p.y+dy*(r+6)},b{p.x+dx*(r+28),p.y+dy*(r+28)};
@@ -301,6 +305,14 @@ struct View {
             labelWorld({-.36f,1.30f,0},L"BREAKAWAY CURTAIN",amber);
             labelWorld({.72f,.64f,.38f},L"RECOVERY BAY",teal);
             labelWorld({-1.65f,.65f,.42f},L"TENSION BANKS",teal);
+        }
+        if(counterweight()&&w>=850){
+            auto loc=[&](Vec3 p,const wchar_t* n,COLORREF c){const auto s=project(p);label(s.x,s.y,n,c);};
+            loc({-2.20f,game->frame().stockCenterY[1]+.42f,0},lightCounterweight?L"LIGHT BALLAST":L"DENSE BALLAST",amber);
+            loc({.65f,game->frame().stockCenterY[0]+.24f,0},L"FASTENED PAYLOAD",amber);
+            ring(project({0,1.5f,0}),8,pale);loc({-.18f,1.29f,-.55f},L"PIN AXIS",muted);
+            loc({-2.30f,.42f,0},L"LOWER STOP",muted);
+            line(project({.30f,2.0f,0}),project({2.f,2.0f,0}),RGB(89,117,86),1);loc({2.03f,2.05f,0},L"2m",muted);
         }
         if(cascade()&&w>=850){
             auto loc=[&](Vec3 p,const wchar_t* n,COLORREF c){const auto s=project(p);label(s.x,s.y,n,c);};
@@ -320,7 +332,7 @@ struct View {
             ring(handle,gripRadius(),hovered==0?pale:teal);
             POINT ghost=project(game->drawPose(game->target()));
             if(std::abs(game->draw()-game->target())>.025f) {line(handle,ghost,teal);ring(ghost,8,teal);}
-            if(!paused&&!dragging) cueArrow(handle,rebound()?-1:bridge()?1:0,(bridge()||rebound())?0:1,rebound()?L"PRELOAD":bridge()?L"PULL":cascade()?L"":transfer()?L"LOWER":L"DRAW",teal);
+            if(!paused&&!dragging) cueArrow(handle,rebound()?-1:bridge()?1:0,(bridge()||rebound())?0:1,counterweight()?L"LOWER":rebound()?L"PRELOAD":bridge()?L"PULL":cascade()?L"":transfer()?L"LOWER":L"DRAW",teal);
         }
         if(twoGrip()) {
             if(!cascade())line(project(topLeft),liftHandle,RGB(132,128,102),2);
@@ -359,6 +371,13 @@ struct View {
             if(f.result==Result::Missed){status=L"BREACH INCOMPLETE";advice=L"Latch may snap without enough stored tension to deliver stock. Retry.";}
             if(f.result==Result::Torn)advice=L"Unexpected collateral fracture. Retry.";
         }
+        if(counterweight()){
+            if(f.result==Result::Ready){status=L"READY / BALLAST HELD";advice=L"Lower teal support to let dense ballast turn the truss and raise the payload.";}
+            if(f.result==Result::Drawing){status=L"NATIVE GRAVITY TRANSFER";advice=L"Compare actual payload height and ballast travel; assess when ready.";}
+            if(f.result==Result::Released){status=L"ASSESSING NATIVE LIFT";advice=L"Original payload must be raised, with both stocks resting.";}
+            if(f.result==Result::Seated){status=L"GRAVITY TRANSFER COMPLETE";advice=L"Heavy ballast raised the fastened payload. Retry or compare M.";}
+            if(f.result==Result::Missed){status=L"LIFT NOT QUALIFIED";advice=L"Light ballast cannot raise the load; M swaps the ballast in a fresh rig.";}
+        }
         if(cascade()){
             if(f.result==Result::Ready){status=L"READY";advice=L"Drag the light gate down; dense stock is held until its own gate opens.";}
             if(f.result==Result::Drawing){status=f.seamBroken==game->seamLinks()?L"PRIMARY SEAM OPEN":f.seamBroken?L"PRIMARY NET FRACTURING":L"GRAVITY LOAD / FREE EXPERIMENT";
@@ -379,9 +398,9 @@ struct View {
         const std::wstring title(recipe.name.begin(),recipe.name.end());
         label(18,9,L"TENSILE  /  "+title,pale);
         if(w>=640) label(w-210,10,std::wstring(camera==1?L"SIDE":camera==2?L"REVERSE":L"OBLIQUE")+L"  /  "+std::to_wstring(int(zoom*100))+L"%",muted);
-        static constexpr const wchar_t* tabNames[]={L"1  Sling",L"2  Bridge",L"3  Transfer",L"4  Authored",L"5  Rebound",L"6  Cascade"};
-        for(int i=0;i<6;i++) button(l.tabs[i],tabNames[i],true,selectedTab==i);
-        label(18,75,cascade()?L"A/D light gate; E/Q dense gate. Tab W/S. M: fresh rig. Space: assess.":rebound()?L"Drag latch left; S/Down preload, W/Up ease. Space releases. Shift fine.":transfer()?L"Drag the rings; A/D lift, E/Q lower. Tab selects W/S. Shift fine."
+        static constexpr const wchar_t* tabNames[]={L"1  Sling",L"2  Bridge",L"3  Transfer",L"4  Authored",L"5  Rebound",L"6  Cascade",L"7  Balance"};
+        for(int i=0;i<7;i++) button(l.tabs[i],tabNames[i],true,selectedTab==i);
+        label(18,75,counterweight()?L"Drag support down or W/S. M: fresh dense/light rig. Space: assess.":cascade()?L"A/D light gate; E/Q dense gate. Tab W/S. M: fresh rig. Space: assess.":rebound()?L"Drag latch left; S/Down preload, W/Up ease. Space releases. Shift fine.":transfer()?L"Drag the rings; A/D lift, E/Q lower. Tab selects W/S. Shift fine."
                     :bridge()?L"Drag teal ring right; W/S or arrows. Orange links form the seam. Shift fine."
                                :L"Drag teal ring down; W/S or arrows. Shift fine. Wheel zoom.",muted);
         solid({0,hudTop,w,h},RGB(23,31,37));
@@ -390,14 +409,15 @@ struct View {
         // Occupancy is not a success claim. The exact existing native acceptance
         // predicate and consecutive tick count remain authoritative.
         const auto cargoCount=std::to_wstring(game->cargoCount());
-        if(cascade())label(18,hudTop+46,L"UP ZONE "+std::to_wstring(f.upper[0])+L"/"+std::to_wstring(f.upper[1])+L"  |  LOW ZONE "+std::to_wstring(f.lower[0])+L"/"+std::to_wstring(f.lower[1])+L"  |  SEAM "+std::to_wstring(f.seamBroken)+L"/"+std::to_wstring(game->seamLinks())+L"  |  FLOOR BAND EVER "+std::to_wstring(f.floorEver[0]+f.floorEver[1]),pale);
+        if(counterweight())label(18,hudTop+46,L"PAYLOAD ABOVE 2m "+std::to_wstring(f.inside)+L"/"+cargoCount+L"  |  payload / ballast Y "+std::to_wstring(int(f.stockCenterY[0]*100))+L"/"+std::to_wstring(int(f.stockCenterY[1]*100))+L" cm",pale);
+        else if(cascade())label(18,hudTop+46,L"UP ZONE "+std::to_wstring(f.upper[0])+L"/"+std::to_wstring(f.upper[1])+L"  |  LOW ZONE "+std::to_wstring(f.lower[0])+L"/"+std::to_wstring(f.lower[1])+L"  |  SEAM "+std::to_wstring(f.seamBroken)+L"/"+std::to_wstring(game->seamLinks())+L"  |  FLOOR BAND EVER "+std::to_wstring(f.floorEver[0]+f.floorEver[1]),pale);
         else if(rebound())label(18,hudTop+46,L"FUSES "+std::to_wstring(f.latchBroken)+L"/"+std::to_wstring(latchTotal)+L"  |  SEAM "+std::to_wstring(f.targetBroken)+L"/"+std::to_wstring(targetTotal)+L"  |  RECOVERY ZONE "+std::to_wstring(f.inside)+L"/"+cargoCount,pale);
         else label(18,hudTop+46,L"IN CATCHER "+std::to_wstring(f.inside)+L"/"+cargoCount+L"  |  original "+std::to_wstring(f.originalFound)+L"/"+cargoCount+L"  |  "+(bridge()?L"seam "+std::to_wstring(f.seamBroken)+L"/"+std::to_wstring(game->seamLinks()):L"broken "+std::to_wstring(f.broken))+L"  |  strain "+std::to_wstring(int(peak*100))+L"%",pale);
         const int left=18,barW=std::max(72,std::min(260,w/3));
-        const auto pos=[&](float x){return left+int(std::clamp((x+((twoGrip()||rebound())?0.f:.20f))/((twoGrip()||rebound())?1.f:1.75f),0.f,1.f)*barW);};
+        const auto pos=[&](float x){return left+int(std::clamp((x+((twoGrip()||rebound()||counterweight())?0.f:.20f))/((twoGrip()||rebound()||counterweight())?1.f:1.75f),0.f,1.f)*barW);};
         auto meter=[&](int y,float actual,float desired,COLORREF colour,const wchar_t* name) {
             solid({left,y,left+barW,y+8},RGB(49,63,70));
-            if(twoGrip()||rebound()) solid({left,y,pos(actual),y+8},colour);
+            if(twoGrip()||rebound()||counterweight()) solid({left,y,pos(actual),y+8},colour);
             else if(!bridge()&&selectedTab<3) {
                 solid({pos(.95f),y,pos(1.07f),y+8},RGB(69,137,93));
                 solid({pos(1.16f),y,left+barW,y+8},RGB(103,50,39));
@@ -405,7 +425,8 @@ struct View {
             line({pos(actual),y-4},{pos(actual),y+12},pale,3);line({pos(desired),y-3},{pos(desired),y+11},colour,1);
             label(left+barW+12,y-6,std::wstring(name)+L" "+std::to_wstring(int(actual*100+.5f))+L"%  / target "+std::to_wstring(int(desired*100+.5f))+L"%",colour);
         };
-        meter(hudTop+76,game->draw(),game->target(),teal,rebound()?L"PRELOAD":cascade()?L"LIGHT GATE":transfer()?L"LOWER":L"DRAW");
+        meter(hudTop+76,game->draw(),game->target(),teal,counterweight()?L"SUPPORT":rebound()?L"PRELOAD":cascade()?L"LIGHT GATE":transfer()?L"LOWER":L"DRAW");
+        if(counterweight())label(18,hudTop+95,L"Native truss / stocks: "+std::to_wstring(f.originalFound)+L" payload; "+std::to_wstring(f.stockFound[1])+L" ballast; "+std::to_wstring(f.broken)+L" broken links",muted);
         if(rebound())label(18,hudTop+95,L"Actual spring extension "+std::to_wstring(int(f.springExtension*1000))+L" mm  |  peak ram/stock "+std::to_wstring(int(f.peakRamSpeed*100))+L"/"+std::to_wstring(int(f.peakCargoSpeed*100))+L" cm/s",muted);
         if(twoGrip()) meter(hudTop+101,game->lift(),game->liftTarget(),amber,cascade()?L"DENSE GATE":L"LIFT");
         const int dwellY=hudTop+126;
@@ -417,7 +438,7 @@ struct View {
         button(l.buttons[0],primaryLabel(),primaryEnabled(),primaryEnabled());
         button(l.buttons[1],paused?L"RESUME":L"PAUSE");
         button(l.buttons[2],L"VIEW (C)");
-        button(l.buttons[3],cascade()?L"RIG (M)":L"CUT (X)",true,cascade()?false:cutaway);
+        button(l.buttons[3],(cascade()||counterweight())?L"RIG (M)":L"CUT (X)",true,(cascade()||counterweight())?false:cutaway);
         button(l.buttons[4],L"STRAIN (T)",true,showStrain);
         button(l.buttons[5],L"RETRY (R)");
         SelectObject(buf,normalFont);DeleteObject(font);
@@ -725,21 +746,62 @@ int cascadeWitness(View& v,const std::filesystem::path& out){
     check(missing.result==Result::Missed&&missing.seamBroken==213&&missing.floorEver[0]+missing.floorEver[1]>0&&missing.stockMinY[0]<.03f&&missing.stockMinY[1]<.03f&&missing.settleTicks==0&&missing.originalFound==1856&&v.game->stats().badParticles==0,"same overload with no secondary net reaches actual floor, no false recovery");
     return ok?0:1;
 }
+int counterweightWitness(View& v,const std::filesystem::path& out){
+    std::filesystem::create_directories(out);bool ok=true;bool measuring=false;std::vector<float> gpu,wall;
+    auto check=[&](bool x,const char* msg){std::printf("%s %s\n",x?"PASS":"FAIL",msg);ok&=x;};
+    auto tick=[&](int n){while(n--){bool active=measuring&&int(v.game->frame().result)<int(Result::Seated);auto t=std::chrono::steady_clock::now();v.step();
+        if(active){wall.push_back(std::chrono::duration<float,std::milli>(std::chrono::steady_clock::now()-t).count());gpu.push_back(v.game->stats().gpuMs);}}};
+    auto cap=[&](const wchar_t* f){check(v.capture(out/f),"actual offscreen native player render");};
+    auto show=[&](const char* n){auto f=v.game->frame();std::printf("%s state=%d support=%.3f count=%u/%u above=%u loadY=%.3f ballastY=%.3f minY=%.3f/%.3f maxSpeed=%.3f broken=%u dwell=%u gpu=%.3f bad=%u\n",n,int(f.result),v.game->draw(),f.stockFound[0],f.stockFound[1],f.inside,f.stockCenterY[0],f.stockCenterY[1],f.stockMinY[0],f.stockMinY[1],f.speed,f.broken,f.settleTicks,v.game->stats().gpuMs,v.game->stats().badParticles);};
+    auto layout7=layout(704,491).tabs[6];
+    v.selectTab(0);check(v.clickUi((layout7.left+layout7.right)/2,(layout7.top+layout7.bottom)/2,704,491)&&v.counterweight(),"seventh compact tab selects native Balanceworks");
+    check(layout7.right<=704&&v.capture(out/L"00-compact.bmp",704,491),"full seven-tab control fits compact viewport");
+    auto orig=v.game->particles();auto geom=v.game->scene().pos;auto phase=v.game->scene().phase;auto links=v.game->scene().links;auto groups=v.game->scene().groupStart;
+    auto free=std::count_if(phase.begin(),phase.end(),[](uint32_t p){return !(p&kFlagPinned);});
+    std::printf("particles=%zu unpinned=%zu links=%zu groups=%zu\n",orig.size(),size_t(free),links.size(),groups.size()-1);
+    check(orig.size()==18228&&links.size()==192618&&v.game->cargoCount()==1470&&v.game->frame().stockFound[0]==1470&&v.game->frame().stockFound[1]==3696,"actual high-link-count two-stock native scene and initial census");
+    tick(80);show("held start");cap(L"01-held.bmp");const auto held=v.game->frame();tick(280);show("held 280");
+    check(v.game->frame().stockFound[0]==1470&&v.game->frame().stockFound[1]==3696&&std::abs(v.game->frame().cargo.y-held.cargo.y)<.04f&&v.game->frame().inside==0&&v.game->frame().broken==0,"dense ballast cannot lift while physical support remains held");
+    v.key('R',true);auto reset=v.game->particles();bool exact=orig.size()==reset.size();
+    for(size_t i=0;i<orig.size()&&exact;i++) exact=orig[i].id==reset[i].id&&orig[i].position.x==reset[i].position.x&&orig[i].position.y==reset[i].position.y&&orig[i].position.z==reset[i].position.z;
+    check(exact,"reset restores original native particle identities and positions");
+    tick(80);cap(L"02-heavy-start.bmp");
+    check(v.beginDrag(v.handle.x,v.handle.y),"native support ring directly draggable");
+    v.moveDrag(v.originX,v.originY+int(v.dragScale+1));v.endDrag();measuring=true;
+    tick(100);show("support lowering");cap(L"03-moving.bmp");
+    check(v.game->frame().cargo.y>held.cargo.y+.25f&&v.game->frame().stockCenterY[1]<held.stockCenterY[1]-.25f&&v.game->frame().originalFound==1470,"gravity lowers heavy stock and raises original payload through linked native truss");
+    tick(80);auto button=layout(1120,780).buttons[0];check(v.clickUi((button.left+button.right)/2,(button.top+button.bottom)/2,1120,780)&&v.game->frame().result==Result::Released&&v.game->frame().settleTicks==0,"visible assess starts dwell; lift alone does not complete");
+    tick(740);measuring=false;show("dense settled");cap(L"04-dense-raised.bmp");auto dense=v.game->frame();
+    check(dense.result==Result::Seated&&dense.originalFound==1470&&dense.stockFound[1]==3696&&dense.inside==1470&&dense.stockCenterY[0]>2.4f&&dense.stockCenterY[1]<1.15f&&dense.settleTicks==20&&dense.broken==0&&v.game->stats().badParticles==0,"all original fastened cargo raised above 2m and both stocks dwell at rest without any fracture or nonfinite");
+    auto q=[](std::vector<float> v,float n){std::sort(v.begin(),v.end());return v.empty()?0.f:v[size_t((v.size()-1)*n)];};
+    std::printf("active_ticks=%zu solver_ms_p50=%.3f solver_ms_p95=%.3f step_wall_p50=%.3f step_wall_p95=%.3f (not renderer FPS)\n",gpu.size(),q(gpu,.5f),q(gpu,.95f),q(wall,.5f),q(wall,.95f));
+    auto rig=layout(1120,780).buttons[3];check(v.clickUi((rig.left+rig.right)/2,(rig.top+rig.bottom)/2,1120,780)&&v.lightCounterweight,"visible RIG control resets to light ballast");
+    auto& s=v.game->scene();bool same=s.pos.size()==geom.size()&&s.phase==phase&&s.links.size()==links.size()&&s.groupStart==groups;
+    for(size_t i=0;i<geom.size()&&same;i++){auto a=geom[i],b=s.pos[i];same=a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w;}
+    for(size_t i=0;i<links.size()&&same;i++){auto a=links[i],b=s.links[i];same=a.a==b.a&&a.b==b.b&&a.rest==b.rest&&a.material==b.material&&a.weaker==b.weaker;}
+    check(same&&s.mat[2].density==.12f,"matched control identical geometry, phase, topology, groups; only ballast density differs");
+    tick(80);v.game->setDraw(1);tick(180);v.key(VK_SPACE,true);tick(740);show("light settled");cap(L"05-light-miss.bmp");auto light=v.game->frame();
+    check(light.result==Result::Missed&&light.inside==0&&light.originalFound==1470&&light.stockFound[1]==3696&&light.stockCenterY[0]<1.85f&&light.stockCenterY[1]>1.75f&&light.settleTicks==0&&light.broken==0&&v.game->stats().badParticles==0,"same fully lowered support cannot raise payload with light ballast");
+    return ok?0:1;
+}
+
 }
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     int argc=0; LPWSTR* argv=CommandLineToArgvW(GetCommandLineW(),&argc);
     bool testing=argc==3&&std::wstring(argv[1])==L"--witness";
+    bool counterweightTesting=argc==3&&std::wstring(argv[1])==L"--counterweight-witness";
     bool cascadeTesting=argc==3&&std::wstring(argv[1])==L"--cascade-witness";
     bool reboundTesting=argc==3&&std::wstring(argv[1])==L"--rebound-witness";
     bool recipeTesting=argc==4&&std::wstring(argv[1])==L"--recipe-witness";
     bool recipeLaunch=argc==3&&std::wstring(argv[1])==L"--recipe";
-    std::filesystem::path out=(testing||reboundTesting||cascadeTesting)?std::filesystem::path(argv[2]):recipeTesting?std::filesystem::path(argv[3]):std::filesystem::path();
+    std::filesystem::path out=(testing||reboundTesting||cascadeTesting||counterweightTesting)?std::filesystem::path(argv[2]):recipeTesting?std::filesystem::path(argv[3]):std::filesystem::path();
     std::filesystem::path rec=(recipeTesting||recipeLaunch)?std::filesystem::path(argv[2]):std::filesystem::path();
     LocalFree(argv);
-    if(testing||recipeTesting||reboundTesting||cascadeTesting) setFatalQuiet(true);
+    if(testing||recipeTesting||reboundTesting||cascadeTesting||counterweightTesting) setFatalQuiet(true);
     View v;
     if(recipeTesting||recipeLaunch)v.authored=tensile::loadRecipe(rec);
-    v.selectTab(cascadeTesting?5:reboundTesting?4:recipeTesting||recipeLaunch?3:0);
+    v.selectTab(counterweightTesting?6:cascadeTesting?5:reboundTesting?4:recipeTesting||recipeLaunch?3:0);
+    if(counterweightTesting) return counterweightWitness(v,out);
     if(cascadeTesting) return cascadeWitness(v,out);
     if(reboundTesting) return reboundWitness(v,out);
     if(recipeTesting) return recipeWitness(v,out);
@@ -752,4 +814,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     if(!hwnd) return 2;ShowWindow(hwnd,show);SetTimer(hwnd,1,12,nullptr);
     MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
     return int(msg.wParam);
-} catch(const std::exception& e) {if(wcsstr(GetCommandLineW(),L"--witness")||wcsstr(GetCommandLineW(),L"--recipe-witness")||wcsstr(GetCommandLineW(),L"--rebound-witness")||wcsstr(GetCommandLineW(),L"--cascade-witness"))std::fprintf(stderr,"%s\n",e.what());else MessageBoxA(nullptr,e.what(),"TENSILE startup error",MB_OK|MB_ICONERROR);return 3;}
+} catch(const std::exception& e) {if(wcsstr(GetCommandLineW(),L"--witness")||wcsstr(GetCommandLineW(),L"--recipe-witness")||wcsstr(GetCommandLineW(),L"--rebound-witness")||wcsstr(GetCommandLineW(),L"--cascade-witness")||wcsstr(GetCommandLineW(),L"--counterweight-witness"))std::fprintf(stderr,"%s\n",e.what());else MessageBoxA(nullptr,e.what(),"TENSILE startup error",MB_OK|MB_ICONERROR);return 3;}

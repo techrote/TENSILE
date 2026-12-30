@@ -5,7 +5,7 @@
 #include <array>
 
 namespace tensile {
-enum class Chamber { Sling, Bridge, Transfer, Rebound, Cascade };
+enum class Chamber { Sling, Bridge, Transfer, Rebound, Cascade, Counterweight };
 enum class Result { Ready, Drawing, Released, Seated, Torn, Missed };
 inline constexpr uint32_t requiredSettledTicks=20;
 // Authored geometry, constraints, stock and receiver contracts. Positions are metres;
@@ -31,6 +31,7 @@ struct RigRecipe {
     float ribTravel=.73f;
     // Built-in Cascade Loadworks comparison: weak, reinforced, no safety net.
     int cascadeMode=0;
+    bool lightCounterweight=false;
     // Optional secondary deformable catcher, actually pinned/linked by solver.
     bool catchNet=false;
     Vec3 netOrigin{.51f,.42f,0};
@@ -40,6 +41,7 @@ struct RigRecipe {
 RigRecipe builtInRecipe(Chamber kind);
 RigRecipe workshopRecipe();
 RigRecipe cascadeRecipe(int mode=0);
+RigRecipe counterweightRecipe(bool light=false);
 RigRecipe loadRecipe(const std::filesystem::path& file);
 Scene buildRigScene(const RigRecipe& recipe);
 struct Frame {
@@ -70,6 +72,8 @@ class SlingPress {
     int held_=0, flight_=0;
     void advanceRebound();
     void advanceCascade();
+    void advanceCounterweight();
+    void sampleCounterweight();
 public:
     explicit SlingPress(Chamber chamber=Chamber::Sling);
     explicit SlingPress(const RigRecipe& recipe);

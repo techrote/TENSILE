@@ -2,7 +2,7 @@
 
 **Stretch the machine until it works — or let it tear spectacularly.** TENSILE is a mechanics-first native 3D game about grabbing and deforming real cloth, elastic stock and brittle joins. Its next epic combines elaborate authored elastic-machine puzzles, high-energy chaotic contraptions, direct manipulation and in-world crane/robot control, plus player construction and simulation at substantially larger active physical stock counts. The existing three chambers remain independently playable.
 
-**Status:** three native playable chambers: Sling Press, Fracture Bridge and Twin-Grip Transfer. The separate `tensile-play` executable uses the imported CUDA solver; the original Granularity editor is unchanged. The game loop, native input action handler and actual offscreen preview are verified on a Turing GPU; foreground manual play and Vulkan remain pending.
+**Status:** seven native playable chambers: Sling Press, Fracture Bridge, Twin-Grip Transfer, Twin-Net Catchworks, Rebound Breach Hall, Cascade Loadworks and Balanceworks. The separate `tensile-play` executable uses the imported CUDA solver; the original Granularity editor is unchanged. The game loop, native input action handler and actual offscreen preview are verified on a Turing GPU; foreground manual play and Vulkan remain pending.
 
 - [Current multistage epic and recurring implementation guide](docs/TENSILE-EPIC.md)
 - [Original prototype design and implementation plan](docs/TENSILE-PLAN.md)
@@ -17,3 +17,5 @@ The second chamber, **Fracture Bridge**, reverses the rule: pull the bridge side
 **Twin-Grip Transfer** is a non-destructive tension puzzle. Lift the amber end first, then lower the teal end to build a continuous downhill cloth ramp and convey cargo into the lower catcher. Each grip is independently driven by drag or Tab-selected keyboard input. Either grip alone fails; both together can seat the entire sealed payload without breaking a single link. A/D and E/Q independently drive both grips together; U reopens an intact missed transfer without resetting the physical state. X toggles a view-only receiver cutaway in all three chambers.
 
 Based on [Granularity by msa206](https://github.com/msa206/Granularity), via [Granularity-Hyper](https://github.com/techrote/Granularity-Hyper), preserving the original Git history and [GPL-3.0-only license](LICENSE), [limited linking permission](LICENSING.md) and [third-party notices](THIRD_PARTY.txt). Inherited example assets have their own [CC0 notice](examples/CC0-1.0.txt).
+
+Select **7 Balance** for the gravity-powered truss: lower a real support so dense ballast turns a pinned native lever and raises fastened cargo. Compare light ballast using M; only actual stock height and rest dwell qualify. Other chambers remain independently playable. See the build guide for the complete controls and native witnesses.

@@ -100,6 +100,42 @@ Scene buildCascade(int variant){
  s.groupStart={0};for(auto& g:gs)if(!g.empty()){s.links.insert(s.links.end(),g.begin(),g.end());s.groupStart.push_back(uint32_t(s.links.size()));}return s;
 }
 
+Scene buildCounterweight(bool light){
+ Scene s;s.boxMin={-2.5f,0,-1.0f};s.boxMax={2.5f,3.5f,1.0f};s.substeps=16;s.matCount=5;s.grips={{{-1.60f,1.43f,0}}}; 
+ constexpr int nx=81, ny=7,nz=21;constexpr float p=.044f,r=.022f,cy=1.50f;
+ std::array<std::vector<Link>,64> g;std::vector<uint64_t> used;
+ auto mat=[&](int i,float d,float st,float fr){s.mat[i].density=d;s.mat[i].linkStiffness=st;s.mat[i].friction=fr;s.mat[i].linkDamping=.08f;s.mat[i].linkBreak=0;};
+ mat(0,.8f,1e10f,.3f);mat(1,1.f,1e10f,.3f);mat(2,light?.12f:3.f,1e10f,.3f);mat(3,1,1e10f,.05f);mat(4,1,1e10f,.1f);
+ auto add=[&](float x,float y,float z,int m,uint32_t fl=0,uint32_t so=0){auto n=uint32_t(s.pos.size());s.pos.push_back({x,y,z,r});s.vel.push_back({});s.phase.push_back(makePhase(m,fl,0));s.source.push_back(so);used.push_back(0);return n;};
+ auto link=[&](uint32_t a,uint32_t b,int m){auto c=std::countr_zero(~(used[a]|used[b]));if(c>=64)throw std::runtime_error("groups");used[a]|=1ull<<c;used[b]|=1ull<<c;auto A=s.pos[a],B=s.pos[b];g[c].push_back({a,b,std::hypot(A.x-B.x,A.y-B.y,A.z-B.z),uint16_t(m)});};
+ auto block=[&](int X,int Y,int Z,float ox,float oy,float oz,int m,int so,bool pivot=false){
+    uint32_t o=uint32_t(s.pos.size());for(int z=0;z<Z;z++)for(int y=0;y<Y;y++)for(int x=0;x<X;x++)add(ox+x*p,oy+y*p,oz+z*p,m,(pivot&&x==X/2&&y==Y/2)?kFlagPinned:0,so);
+    for(int z=0;z<Z;z++)for(int y=0;y<Y;y++)for(int x=0;x<X;x++)for(int Z2=std::max(0,z-1);Z2<=std::min(Z-1,z+1);Z2++)for(int Y2=std::max(0,y-1);Y2<=std::min(Y-1,y+1);Y2++)for(int X2=std::max(0,x-1);X2<=std::min(X-1,x+1);X2++){auto a=(z*Y+y)*X+x,b=(Z2*Y+Y2)*X+X2;if(a<b)link(o+a,o+b,m);}return o;};
+ auto beam=block(nx,ny,nz,-40*p,cy-3*p,-10*p,0,3,true);
+ // Sparse long truss braces transmit moment across the entire deformable lever.
+ auto idx=[&](int x,int y,int z){return beam+(z*ny+y)*nx+x;};
+ for(int z=0;z<nz;z++)for(int y : {0,3,6}){
+     for(int x : {0,5,10,15,20,25,30,35}) {
+         link(idx(x,y,z),idx(80-x,y,z),0);
+         if(y!=3)link(idx(x,y,z),idx(80-x,6-y,z),0);
+         if(y!=3){link(idx(x,y,z),idx(40,3,z),0);link(idx(80-x,y,z),idx(40,3,z),0);}
+     }
+ }
+ // The counterweight and product are structurally fastened to the beam, not kinematically animated.
+ auto attach=[&](int x0,int X,int Y,int material,int source){auto n=block(X,Y,nz,(x0-40)*p,cy+4*p,-10*p,material,source);for(int z=0;z<nz;z++)for(int x=0;x<X;x++){auto a=beam+(z*ny+6)*nx+x0+x,b=n+z*Y*X+x;link(a,b,material);}};
+ attach(2,16,11,2,2);attach(64,14,5,1,1);
+ // Native movable support lowers from underneath the left beam. Far right stop prevents unwanted reverse drop.
+ for(int z=0;z<nz;z++)for(int x=0;x<24;x++)add((-40+x)*p,cy-4*p,-10*p+z*p,3,heldBy(0));
+ for(int z=0;z<nz;z++)for(int x=0;x<6;x++)add((33+x)*p,cy-5*p,-10*p+z*p,4,kFlagPinned);
+ // Left physical bottom stop below bearing supports final loaded pose.
+ for(int z=0;z<nz;z++)for(int x=0;x<25;x++)add((-41+x)*p,.45f,-10*p+z*p,4,kFlagPinned);
+ const float colors[5][3]={{.38f,.66f,.72f},{1,.73f,.24f},{.73f,.42f,.32f},{.25f,.84f,.76f},{.35f,.43f,.52f}};
+ const char* names[]={"Native truss beam","Fastened payload","Counterweight","Retractable support","Pinned stops"};
+ for(int i=0;i<5;i++){std::copy_n(colors[i],3,s.mat[i].color);s.matName[i]=names[i];}
+ s.groupStart={0};for(auto& a:g)if(!a.empty()){s.links.insert(s.links.end(),a.begin(),a.end());s.groupStart.push_back(uint32_t(s.links.size()));}
+ return s;
+}
+
 constexpr uint32_t cascadeLightCount=320,cascadeHeavyCount=1536;
 bool isOriginalCargo(const ParticleSample& p,Chamber k){return k==Chamber::Cascade?((p.source==1&&p.material==1)||(p.source==2&&p.material==2)):(p.source==1&&p.material==payload);}
 }
@@ -111,7 +147,15 @@ RigRecipe cascadeRecipe(int mode){
     q.drawStart={-.86f,2.14f,0};q.drawTravel={0,-.308f,0};q.liftStart={.812f,2.14f,0};q.liftTravel={0,-.396f,0};
     return q;
 }
+RigRecipe counterweightRecipe(bool light){
+    RigRecipe q;q.kind=Chamber::Counterweight;q.lightCounterweight=light;
+    q.name=light?"Balanceworks - Light ballast":"Balanceworks - Dense ballast";
+    q.boxMin={-2.5f,0,-1.f};q.boxMax={2.5f,3.5f,1.f};
+    q.drawStart={-1.254f,1.324f,0};q.drawTravel={0,-1.05f,0};q.cargoShape={14,5,21};
+    return q;
+}
 RigRecipe builtInRecipe(Chamber kind){
+    if(kind==Chamber::Counterweight)return counterweightRecipe();
     if(kind==Chamber::Cascade)return cascadeRecipe();
     RigRecipe q;q.kind=kind;
     if(kind==Chamber::Rebound){
@@ -183,6 +227,7 @@ RigRecipe loadRecipe(const std::filesystem::path& file){
 Scene buildRigScene(const RigRecipe& q){
     if(q.kind==Chamber::Rebound) return buildRebound();
     if(q.kind==Chamber::Cascade) return buildCascade(q.cascadeMode);
+    if(q.kind==Chamber::Counterweight) return buildCounterweight(q.lightCounterweight);
     validate(q);
     const bool bridge=q.kind==Chamber::Bridge,transfer=q.kind==Chamber::Transfer;
     const Vec3 end=q.drawStart;
@@ -269,17 +314,19 @@ SlingPress::SlingPress(const RigRecipe& recipe):recipe_(recipe),chamber_(recipe.
     sim_.load(scene_,true);
     sim_.snapshot(particles_);
     frame_.originalFound=uint32_t(std::count_if(particles_.begin(),particles_.end(),[&](const auto& p){return isOriginalCargo(p,chamber_);}));
+    if(chamber_==Chamber::Counterweight)sampleCounterweight();
 }
 void SlingPress::reset() {
     sim_.reset();
     frame_={}; cascadeFloorSeen_.clear(); draw_=desired_=open_=lift_=desiredLift_=0; held_=flight_=0;
     sim_.snapshot(particles_);
     frame_.originalFound=uint32_t(std::count_if(particles_.begin(),particles_.end(),[&](const auto& p){return isOriginalCargo(p,chamber_);}));
+    if(chamber_==Chamber::Counterweight)sampleCounterweight();
 }
 void SlingPress::drawBy(float delta) { setDraw(desired_+delta); }
 void SlingPress::setDraw(float value) {
     if (frame_.result!=Result::Ready && frame_.result!=Result::Drawing) return;
-    desired_=(chamber_==Chamber::Transfer||chamber_==Chamber::Rebound||chamber_==Chamber::Cascade)?std::clamp(value,0.f,1.f):std::clamp(value,-.20f,1.55f);
+    desired_=(chamber_==Chamber::Transfer||chamber_==Chamber::Rebound||chamber_==Chamber::Cascade||chamber_==Chamber::Counterweight)?std::clamp(value,0.f,1.f):std::clamp(value,-.20f,1.55f);
     frame_.result=Result::Drawing;
 }
 std::vector<uint32_t> SlingPress::brokenMask() {
@@ -289,7 +336,7 @@ std::vector<uint32_t> SlingPress::brokenMask() {
 Vec3 SlingPress::drawPose(float value) const {
     const auto p=recipe_.drawStart,d=recipe_.drawTravel;
     if(chamber_==Chamber::Cascade){const float a=value*pi*.5f;return {p.x+.308f*std::cos(a),p.y-.308f*std::sin(a),p.z};}
-    if(chamber_==Chamber::Bridge||chamber_==Chamber::Transfer||chamber_==Chamber::Rebound)return {p.x+d.x*value,p.y+d.y*value,p.z+d.z*value};
+    if(chamber_==Chamber::Bridge||chamber_==Chamber::Transfer||chamber_==Chamber::Rebound||chamber_==Chamber::Counterweight)return {p.x+d.x*value,p.y+d.y*value,p.z+d.z*value};
     const float stroke=std::min(value/recipe_.slingStroke,1.f);
     return {p.x+d.x*stroke+recipe_.overdrawExtra*std::max(value-recipe_.overdrawStart,0.f),p.y+d.y*stroke,p.z+d.z*stroke};
 }
@@ -424,7 +471,48 @@ void SlingPress::advanceCascade(){
     }
     frame_.settleTicks=uint32_t(held_);
 }
+
+void SlingPress::sampleCounterweight(){
+    frame_.cargo={};frame_.originalFound=frame_.inside=0;frame_.stockFound={};
+    frame_.stockCenterY={};frame_.stockSpeed={};frame_.stockMinY={100.f,100.f};
+    for(const auto& v:particles_){
+        if(v.source!=1&&v.source!=2)continue;
+        const unsigned n=v.source-1;const auto c=v.position;
+        ++frame_.stockFound[n];frame_.stockCenterY[n]+=c.y;
+        frame_.stockSpeed[n]=std::max(frame_.stockSpeed[n],std::hypot(v.velocity.x,v.velocity.y,v.velocity.z));
+        frame_.stockMinY[n]=std::min(frame_.stockMinY[n],c.y);
+        if(n==0){++frame_.originalFound;frame_.cargo.x+=c.x/cargoCount_;frame_.cargo.y+=c.y/cargoCount_;frame_.cargo.z+=c.z/cargoCount_;frame_.inside+=c.y>2.0f;}
+    }
+    for(unsigned i=0;i<2;i++)if(frame_.stockFound[i])frame_.stockCenterY[i]/=frame_.stockFound[i];
+    frame_.speed=std::max(frame_.stockSpeed[0],frame_.stockSpeed[1]);
+}
+void SlingPress::advanceCounterweight(){
+    draw_+=std::clamp(desired_-draw_,-1.f/180,1.f/180);
+    SimParams p;p.boxMin=scene_.boxMin;p.boxMax=scene_.boxMax;p.dt=1.f/(60*scene_.substeps);
+    p.sleeping=false;p.reproducible=true;p.airDrag=.6f;p.gripCount=1;
+    p.grips[0]=scene_.grips[0];p.grips[0].center.y-=1.05f*draw_;
+    std::copy_n(scene_.mat,kMaxMaterials,p.mat);
+    sim_.step(p,scene_.substeps);sim_.snapshot(particles_);
+    frame_.broken=sim_.stats().brokenLinks;
+    sampleCounterweight();
+    // Goal requires original stock actually raised by gravity-driven rotation of linked beam.
+    // Lowering the support itself does not move either stock directly.
+    frame_.restQualified=draw_>.99f&&frame_.stockFound[0]==cargoCount_&&frame_.stockFound[1]==3696&&
+        frame_.inside==cargoCount_&&frame_.cargo.y>2.40f&&frame_.stockCenterY[1]<1.15f&&frame_.speed<.18f&&frame_.broken==0;
+    if(frame_.broken){frame_.result=Result::Torn;held_=0;}
+    else if(frame_.result==Result::Released){
+        ++flight_;held_=frame_.restQualified?held_+1:0;
+        if(held_>=requiredSettledTicks)frame_.result=Result::Seated;
+        else if(flight_>720)frame_.result=Result::Missed;
+    }
+    frame_.settleTicks=uint32_t(held_);
+}
+
 void SlingPress::advance() {
+    if(chamber_==Chamber::Counterweight){
+        if(frame_.result!=Result::Seated&&frame_.result!=Result::Torn&&frame_.result!=Result::Missed)advanceCounterweight();
+        return;
+    }
     if(chamber_==Chamber::Cascade){
         if(frame_.result!=Result::Seated&&frame_.result!=Result::Torn&&frame_.result!=Result::Missed)advanceCascade();
         return;

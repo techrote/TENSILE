@@ -31,3 +31,6 @@ set_tests_properties(native-rebound-breach PROPERTIES LABELS GPU)
 
 add_test(NAME native-cascade-loadworks COMMAND tensile-play --cascade-witness "${CMAKE_CURRENT_BINARY_DIR}/cascade-witness")
 set_tests_properties(native-cascade-loadworks PROPERTIES LABELS GPU)
+
+add_test(NAME native-counterweight-balanceworks COMMAND tensile-play --counterweight-witness "${CMAKE_CURRENT_BINARY_DIR}/counterweight-witness")
+set_tests_properties(native-counterweight-balanceworks PROPERTIES LABELS GPU)
