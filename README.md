@@ -1,10 +1,11 @@
 # TENSILE
 
-**Stretch the machine until it works.** TENSILE is a planned native 3D puzzle game about grabbing and deforming real cloth, elastic stock and brittle joins to get awkward cargo through compact industrial machinery. A cloth sling can carry a load, throw it, or tear and drop it depending on what the player actually does.
+**Stretch the machine until it works — or let it tear spectacularly.** TENSILE is a mechanics-first native 3D game about grabbing and deforming real cloth, elastic stock and brittle joins. Its next epic combines elaborate authored elastic-machine puzzles, high-energy chaotic contraptions, direct manipulation and in-world crane/robot control, plus player construction and simulation at substantially larger active physical stock counts. The existing three chambers remain independently playable.
 
 **Status:** three native playable chambers: Sling Press, Fracture Bridge and Twin-Grip Transfer. The separate `tensile-play` executable uses the imported CUDA solver; the original Granularity editor is unchanged. The game loop, native input action handler and actual offscreen preview are verified on a Turing GPU; foreground manual play and Vulkan remain pending.
 
-- [Game design and implementation roadmap](docs/TENSILE-PLAN.md)
+- [Current multistage epic and recurring implementation guide](docs/TENSILE-EPIC.md)
+- [Original prototype design and implementation plan](docs/TENSILE-PLAN.md)
 - [Windows build and verification](docs/TENSILE-BUILD.md)
 - [Development journal](docs/TENSILE-JOURNAL.md)
 - [Original Granularity README at the imported source revision](https://github.com/techrote/Granularity-Hyper/blob/cbdf62260417525539e553c23d2a40378c68aca9/README.md) and [artist guide](docs/START.md)
