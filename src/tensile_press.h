@@ -2,7 +2,7 @@
 #include "sim.h"
 
 namespace tensile {
-enum class Chamber { Sling, Bridge };
+enum class Chamber { Sling, Bridge, Transfer };
 enum class Result { Ready, Drawing, Released, Seated, Torn, Missed };
 struct Frame {
     Vec3 cargo{};
@@ -17,6 +17,7 @@ class SlingPress {
     Frame frame_;
     std::vector<ParticleSample> particles_;
     float draw_=0, desired_=0, open_=0;
+    float lift_=0, desiredLift_=0;
     int held_=0, flight_=0;
 public:
     explicit SlingPress(Chamber chamber=Chamber::Sling);
@@ -24,6 +25,10 @@ public:
     void drawBy(float delta);
     void setDraw(float value);
     void release();
+    void setLift(float value);
+    float lift() const {return lift_;}
+    float liftTarget() const {return desiredLift_;}
+    Vec3 liftPose(float value) const;
     void advance();
     Chamber chamber() const { return chamber_; }
     Vec3 drawPose(float value) const;

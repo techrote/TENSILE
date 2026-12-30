@@ -26,24 +26,29 @@ struct View {
     bool dragging=false, paused=false, up=false, down=false, fine=false, showStrain=true;
     int originX=0, originY=0, camera=2;
     float originTarget=0, dragScale=1, scale=1;
-    POINT handle{};
+    POINT handle{}, liftHandle{}; bool liftSelected=false;
     double carry=0;
     std::chrono::steady_clock::time_point last=std::chrono::steady_clock::now();
-    float target() const {return game->target();}
+    bool transfer() const {return game->chamber()==Chamber::Transfer;}
+    float target() const {return transfer()&&liftSelected?game->liftTarget():game->target();}
+    void setTarget(float value) {if(transfer()&&liftSelected)game->setLift(value);else game->setDraw(value); }
     bool bridge() const {return game->chamber()==Chamber::Bridge;}
     void select(Chamber chamber) {
         stopInput();game.reset();game=std::make_unique<tensile::SlingPress>(chamber);
-        paused=false;carry=0;camera=2;
+        paused=false;carry=0;camera=2;liftSelected=false;
     }
     bool canDraw() const {return game->frame().result==Result::Ready||game->frame().result==Result::Drawing;}
     void stopInput() { dragging=false; up=down=fine=false; }
     void focusLost() {stopInput();paused=true;carry=0;}
     bool beginDrag(int x,int y) {
-        if(paused||!canDraw()||std::hypot(float(x-handle.x),float(y-handle.y))>std::max(25.f,.12f*scale)) return false;
-        dragging=true;originX=x;originY=y;originTarget=target();dragScale=(bridge()?.58f:.59f)*scale;return true;
+        if(paused||!canDraw())return false;
+        auto dist=[&](POINT p){return std::hypot(float(x-p.x),float(y-p.y));};
+        if(transfer())liftSelected=dist(liftHandle)<dist(handle);
+        if(dist(transfer()&&liftSelected?liftHandle:handle)>std::max(25.f,.12f*scale))return false;
+        dragging=true;originX=x;originY=y;originTarget=target();dragScale=(transfer()?(liftSelected?.43f:.53f):bridge()?.58f:.59f)*scale;return true;
     }
     void moveDrag(int x,int y) {
-        if(dragging && !paused) game->setDraw(originTarget+(bridge()?x-originX:y-originY)/std::max(1.f,dragScale));
+        if(dragging && !paused) setTarget(originTarget+(bridge()?x-originX:transfer()&&liftSelected?originY-y:y-originY)/std::max(1.f,dragScale));
     }
     void endDrag() {dragging=false;}
     void key(UINT k,bool press,bool repeat=false) {
@@ -53,6 +58,8 @@ struct View {
         if(!press||repeat) return;
         if(k=='1'||k==VK_F1) {select(Chamber::Sling);return;}
         if(k=='2'||k==VK_F2) {select(Chamber::Bridge);return;}
+        if(k=='3'||k==VK_F3) {select(Chamber::Transfer);return;}
+        if(k==VK_TAB&&transfer()) {stopInput();liftSelected=!liftSelected;return;}
         if(k=='R') {stopInput();game->reset();paused=false;carry=0;}
         if(k=='P') {paused=!paused;stopInput();carry=0;}
         if(k=='C') {stopInput();camera=(camera+1)%3;}
@@ -61,7 +68,7 @@ struct View {
     }
     void step() {
         if(paused) return;
-        if(!dragging && (down!=up) && canDraw()) game->drawBy((down?1.f:-1.f)*(fine?.003f:.010f));
+        if(!dragging && (down!=up) && canDraw()) setTarget(target()+((down!= (transfer()&&liftSelected))?1.f:-1.f)*(fine?.003f:.010f));
         game->advance();
     }
     void render(HDC buf,int w,int h) {
@@ -105,13 +112,15 @@ struct View {
         const auto& particles=game->particles();const auto& scene=game->scene();
         std::vector<const ParticleSample*> byId(scene.pos.size(),nullptr), ordered;
         ordered.reserve(particles.size());
-        Vec3 bar{}; unsigned bars=0;
+        Vec3 bar{}, lift{}; unsigned bars=0,lifts=0;
         for(auto& p:particles) {
             ordered.push_back(&p);
             if(p.id>0 && p.id<=byId.size()) byId[p.id-1]=&p;
             if(p.material==5) {bar.x+=p.position.x;bar.y+=p.position.y;bar.z+=p.position.z;++bars;}
+            if(transfer()&&p.material==6){lift.x+=p.position.x;lift.y+=p.position.y;lift.z+=p.position.z;++lifts;}
         }
         if(bars) {bar.x/=bars;bar.y/=bars;bar.z/=bars;handle=project(bar);}
+        if(lifts){lift.x/=lifts;lift.y/=lifts;lift.z/=lifts;liftHandle=project(lift);}
         std::stable_sort(ordered.begin(),ordered.end(),[&](auto a,auto b) {
             return (camera==2?-1.f:1.f)*a->position.z-.25f*a->position.x+.20f*a->position.y <
                    (camera==2?-1.f:1.f)*b->position.z-.25f*b->position.x+.20f*b->position.y;
@@ -139,7 +148,7 @@ struct View {
         const float nearZ=camera==2?-.352f:.352f;
         for(const auto* p:ordered) {
             // View-only cutaway of the near catcher face. Native contacts stay intact.
-            if(bridge()&&p->material==3&&p->position.y>.145f&&std::abs(p->position.z-nearZ)<.015f) continue;
+            if((bridge()||transfer())&&p->material==3&&p->position.y>.145f&&std::abs(p->position.z-(transfer()?nearZ*.875f:nearZ))<.015f) continue;
             auto q=project(p->position); int radius=std::max(2,int(scale*p->radius+(p->material==1?1.3f:.4f)));
             if(p->material==0) radius=std::max(2,radius/2);
             SelectObject(buf,brushes[p->material]);Ellipse(buf,q.x-radius,q.y-radius,q.x+radius+1,q.y+radius+1);
@@ -158,14 +167,24 @@ struct View {
         line(project({1.18f,1.42f,-.35f}),handle,RGB(132,128,102));
         if(canDraw()) {
             ring(handle, std::max(14,int(scale*.05f)),teal);
-            POINT ghost=project(game->drawPose(target()));
-            if(std::abs(game->draw()-target())>.025f) {line(handle,ghost,teal);ring(ghost,8,teal);}
+            POINT ghost=project(game->drawPose(game->target()));
+            if(std::abs(game->draw()-game->target())>.025f) {line(handle,ghost,teal);ring(ghost,8,teal);}
+        }
+        if(transfer()) {
+            line(project({-.86f,1.42f,-.35f}),liftHandle,RGB(132,128,102),2);
+            if(canDraw()){ring(liftHandle,std::max(14,int(scale*.05f)),amber);
+                POINT ghost=project(game->liftPose(game->liftTarget()));
+                if(std::abs(game->lift()-game->liftTarget())>.025f){line(liftHandle,ghost,amber);ring(ghost,8,amber);}
+                label(liftHandle.x-28,liftHandle.y-38,L"LIFT",amber);
+                label(handle.x-22,handle.y-38,L"LOWER",teal);
+                ring(liftSelected?liftHandle:handle,25,pale);
+            }
         }
         const auto f=game->frame();
         const wchar_t* status=L"READY";
         switch(f.result) {
             case Result::Drawing: status=L"DRAWING";break;
-            case Result::Released: status=bridge()?L"ATTEMPT LOCKED / WAIT FOR SETTLEMENT":L"RIB OPENING / CARGO IN MOTION";break;
+            case Result::Released: status=(bridge()||transfer())?L"ATTEMPT LOCKED / WAIT FOR SETTLEMENT":L"RIB OPENING / CARGO IN MOTION";break;
             case Result::Seated: status=L"CARGO SEATED";break;
             case Result::Torn: status=L"WEAVE TORN";break;
             case Result::Missed: status=L"CATCH MISSED";break;
@@ -173,21 +192,22 @@ struct View {
         }
         COLORREF result=f.result==Result::Seated?teal:(f.result==Result::Torn||f.result==Result::Missed?RGB(244,120,78):amber);
         solid({0,0,w,76},RGB(22,30,35));
-        label(18,10,bridge()?L"TENSILE   /   FRACTURE BRIDGE":L"TENSILE   /   THE SLING PRESS",pale);
-        label(18,32,bridge()?L"Pull ring right to sever orange seam; Space locks attempt. Near wall cutaway (view only). R retry.":L"Drag ring down or hold W/S / Up/Down. Shift = fine. Space opens rib. R retry.",muted);
-        label(18,53,L"1 Sling  2 Bridge   P pause   C camera   T strain     |     "+std::wstring(camera==1?L"SIDE":camera==2?L"REVERSE":L"OBLIQUE"),muted);
+        label(18,10,transfer()?L"TENSILE   /   TWIN-GRIP TRANSFER":bridge()?L"TENSILE   /   FRACTURE BRIDGE":L"TENSILE   /   THE SLING PRESS",pale);
+        label(18,32,transfer()?L"Lift amber grip, then lower teal grip. Tab selects keyboard grip; Space locks. R retry.":bridge()?L"Pull ring right to sever orange seam; Space locks attempt. Near wall cutaway (view only). R retry.":L"Drag ring down or hold W/S / Up/Down. Shift = fine. Space opens rib. R retry.",muted);
+        label(18,53,L"1 Sling  2 Bridge  3 Transfer   P pause   C camera   T strain     |     "+std::wstring(camera==1?L"SIDE":camera==2?L"REVERSE":L"OBLIQUE"),muted);
         solid({0,hudTop,w,h},RGB(23,31,37));
         label(18,hudTop+8,paused?L"PAUSED   |   Press P to resume":status,result);
         int barW=std::max(60,std::min(440,w-55));int left=18,y=hudTop+37;
         auto pos=[&](float x){return left+int(std::clamp((x+.20f)/1.75f,0.f,1.f)*barW);};
         solid({left,y,left+barW,y+9},RGB(49,63,70));
-        if(!bridge()) {
+        if(!bridge()&&!transfer()) {
             solid({pos(.95f),y,pos(1.07f),y+9},RGB(69,137,93));
             solid({pos(1.16f),y,left+barW,y+9},RGB(103,50,39));
-        } else solid({pos(.40f),y,pos(1.3f),y+9},RGB(91,81,58));
+        } else if(bridge()) solid({pos(.40f),y,pos(1.3f),y+9},RGB(91,81,58));
         line({pos(game->draw()),y-4},{pos(game->draw()),y+13},pale,3);
-        line({pos(target()),y-3},{pos(target()),y+12},teal,1);
-        label(left,hudTop+51,L"Draw "+std::to_wstring(int(game->draw()*100+.5f))+L"%  / target "+std::to_wstring(int(target()*100+.5f))+L"%  |  "+std::wstring(bridge()?L"watch actual seam opening":L"green: 95-107%; red: overdraw"),pale);
+        line({pos(game->target()),y-3},{pos(game->target()),y+12},teal,1);
+        if(transfer()){line({pos(game->lift()),y-7},{pos(game->lift()),y+16},amber,3);line({pos(game->liftTarget()),y-6},{pos(game->liftTarget()),y+15},amber,1);}
+        label(left,hudTop+51,transfer()?L"Lift "+std::to_wstring(int(game->lift()*100+.5f))+L"% / Lower "+std::to_wstring(int(game->draw()*100+.5f))+L"% | selected: "+(liftSelected?L"lift":L"lower"):L"Draw "+std::to_wstring(int(game->draw()*100+.5f))+L"%  / target "+std::to_wstring(int(target()*100+.5f))+L"%  |  "+std::wstring(bridge()?L"watch actual seam opening":L"green: 95-107%; red: overdraw"),pale);
         label(18,hudTop+75,L"Peak strain "+std::to_wstring(int(peak*100))+L"%    |    "+(bridge()?L"seam broken "+std::to_wstring(f.seamBroken)+L"/"+std::to_wstring(game->seamLinks()):L"broken links "+std::to_wstring(f.broken))+L"    |    cargo seated "+std::to_wstring(f.inside)+L"/27",result);
         SelectObject(buf,normalFont);DeleteObject(font);
     }
@@ -278,6 +298,25 @@ int witness(View& v,const std::filesystem::path& out) {
     check(v.game->stats().badParticles==0,"bridge native particles finite");
     v.key('1',true);check(!v.bridge()&&v.game->frame().result==Result::Ready&&v.game->scene().pos.size()==1279,"original sling exact scene restored on switch");
     v.key('2',true);check(v.bridge()&&v.game->frame().seamBroken==0&&v.game->frame().inside==0&&v.game->scene().pos.size()==2104,"bridge exact starting state restored on switch");
+    v.key('3',true);check(v.transfer(),"third chamber selected");
+    tick(70);cap(L"16-transfer-start.bmp");
+    check(v.beginDrag(v.liftHandle.x,v.liftHandle.y),"actual independent lift handle");
+    v.moveDrag(v.originX,v.originY-int(v.dragScale+1));v.endDrag();tick(100);
+    check(v.game->lift()>.99f&&v.game->draw()==0&&v.game->frame().inside==0,"lift alone retains upper cargo");
+    cap(L"17-transfer-lift.bmp");
+    v.key(VK_SPACE,true);tick(490);
+    check(v.game->frame().result==Result::Missed&&v.game->frame().broken==0,"single grip fails without tearing");
+    v.key('R',true);tick(70);cap(L"18-transfer-reset.bmp");
+    check(v.game->lift()==0&&v.game->draw()==0,"both grips reset");
+    check(v.beginDrag(v.liftHandle.x,v.liftHandle.y),"lift picks after retry");
+    v.moveDrag(v.originX,v.originY-int(v.dragScale+1));v.endDrag();tick(100);
+    cap(L"19-transfer-staged.bmp");
+    check(v.beginDrag(v.handle.x,v.handle.y),"independent lower grip picks");
+    v.moveDrag(v.originX,v.originY+int(v.dragScale+1));v.endDrag();tick(35);cap(L"20-transfer-falling.bmp");tick(125);
+    v.key(VK_SPACE,true);tick(100);
+    check(v.game->frame().result==Result::Seated&&v.game->frame().inside==27&&v.game->frame().broken==0,"both physical grips convey intact cargo to lower catch");
+    check(v.game->stats().badParticles==0,"transfer native particles finite");
+    cap(L"21-transfer-seated.bmp");
     return pass?0:1;
 }
 }

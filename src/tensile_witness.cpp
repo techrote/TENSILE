@@ -2,9 +2,22 @@
 #include "fatal.h"
 #include <cstdio>
 #include <exception>
+#include <array>
 using namespace tensile;
-int main() try {
+int main(int argc,char**) try {
     setFatalQuiet(true);
+    if(argc>1) {
+        SlingPress t(Chamber::Transfer);bool pass=true;
+        for(auto targets:{std::array{1.f,0.f},std::array{0.f,1.f},std::array{1.f,1.f}}) {
+            t.reset();for(int i=0;i<70;i++)t.advance();
+            t.setLift(targets[0]);for(int i=0;i<100;i++)t.advance();
+            t.setDraw(targets[1]);for(int i=0;i<160;i++)t.advance();
+            t.release();for(int i=0;i<490;i++){t.advance();if(int(t.frame().result)>=int(Result::Seated))break;}
+            auto f=t.frame();std::printf("transfer %.2f %.2f state=%d cargo=(%.3f %.3f %.3f) inside=%u broken=%u speed=%.3f bad=%u\n",targets[0],targets[1],int(f.result),f.cargo.x,f.cargo.y,f.cargo.z,f.inside,f.broken,f.speed,t.stats().badParticles);
+            pass &= t.stats().badParticles==0 && f.broken==0 && (targets[0]+targets[1]>1.5f?(f.result==Result::Seated&&f.inside==27):(f.result==Result::Missed&&f.inside==0));
+        }
+        return pass?0:1;
+    }
     SlingPress g;
     std::printf("particles=%zu links=%zu substeps=%d\n",g.scene().pos.size(),g.scene().links.size(),g.scene().substeps);
     bool ok=true;

@@ -19,3 +19,6 @@ set_tests_properties(native-sling-press PROPERTIES LABELS GPU)
 
 add_test(NAME native-sling-view COMMAND tensile-play --witness "${CMAKE_CURRENT_BINARY_DIR}/sling-view-witness")
 set_tests_properties(native-sling-view PROPERTIES LABELS GPU)
+
+add_test(NAME native-twin-grip-transfer COMMAND tensile-witness --transfer-only)
+set_tests_properties(native-twin-grip-transfer PROPERTIES LABELS GPU)
