@@ -121,7 +121,7 @@ For every productive wake:
 | Stage | Initial status | Evidence or first task |
 |---|---|---|
 | Baseline | Existing tested draft | Native 3/3, three chambers; launch but no comprehensive foreground qualification |
-| A: controls and honest goals | Open | Fix receiver count semantics, action guidance, and manipulation discoverability without changing physical acceptance |
+| A: controls and honest goals | Implemented; native/offscreen qualification | Clickable chambers/actions, actual ring cues and wheel zoom; occupancy and exact 20-tick dwell separate. 83 passing native action/render records, both core witnesses exit zero; foreground/manual qualification remains open. |
 | B: reusable scene/actions | Open | Current hard-coded `build(Chamber)`; keep exact legacy fixtures |
 | C: stored energy, fracture, large mechanisms | Open | Prove genuine new linked energy-release and catch/cascade with substantial real active stock |
 | D: embodied manipulation | Open | Kinematic grips exist; no solved crane/robot yet |

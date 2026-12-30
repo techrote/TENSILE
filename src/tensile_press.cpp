@@ -97,11 +97,13 @@ Scene build(Chamber chamber) {
 SlingPress::SlingPress(Chamber chamber):chamber_(chamber),scene_(build(chamber)) {
     sim_.load(scene_,true);
     sim_.snapshot(particles_);
+    frame_.originalFound=uint32_t(std::count_if(particles_.begin(),particles_.end(),[](const auto& p){return p.source==1&&p.material==payload;}));
 }
 void SlingPress::reset() {
     sim_.reset();
     frame_={}; draw_=desired_=open_=lift_=desiredLift_=0; held_=flight_=0;
     sim_.snapshot(particles_);
+    frame_.originalFound=uint32_t(std::count_if(particles_.begin(),particles_.end(),[](const auto& p){return p.source==1&&p.material==payload;}));
 }
 void SlingPress::drawBy(float delta) { setDraw(desired_+delta); }
 void SlingPress::setDraw(float value) {
@@ -134,7 +136,7 @@ bool SlingPress::reopen() {
     // Resume the exact same intact solver state; no reset or repaired links.
     if(chamber_!=Chamber::Transfer || frame_.result!=Result::Missed || frame_.broken!=0) return false;
     frame_.result=Result::Drawing;
-    held_=flight_=0;
+    held_=flight_=0;frame_.settleTicks=0;
     return true;
 }
 void SlingPress::advance() {
@@ -167,11 +169,17 @@ void SlingPress::advance() {
         frame_.speed=std::max(frame_.speed,std::hypot(v.velocity.x,v.velocity.y,v.velocity.z));
         frame_.cargo.x+=c.x/cargoSize;frame_.cargo.y+=c.y/cargoSize;frame_.cargo.z+=c.z/cargoSize;
     }
-    if((chamber_==Chamber::Transfer&&frame_.broken>0)||(!bridge&&frame_.broken>12)||(bridge&&frame_.broken>frame_.seamBroken)) frame_.result=Result::Torn;
+    frame_.originalFound=found;
+    const bool torn=(chamber_==Chamber::Transfer&&frame_.broken>0)||(!bridge&&frame_.broken>12)||(bridge&&frame_.broken>frame_.seamBroken);
+    // Report the same physical predicate that gates acceptance, even before lock.
+    // Qualifying dwell still accrues ONLY after release/lock.
+    frame_.restQualified=!torn&&found==cargoSize&&frame_.inside==cargoSize&&frame_.speed<.18f&&(!bridge||(frame_.seamBroken==seamLinks()&&frame_.broken==frame_.seamBroken));
+    if(torn) {frame_.result=Result::Torn;held_=0;}
     else if(frame_.result==Result::Released) {
-        held_=found==cargoSize&&frame_.inside==cargoSize&&frame_.speed<.18f&&(!bridge||(frame_.seamBroken==seamLinks()&&frame_.broken==frame_.seamBroken))?held_+1:0;
-        if(held_>=20) frame_.result=Result::Seated;
+        held_=frame_.restQualified?held_+1:0;
+        if(held_>=requiredSettledTicks) frame_.result=Result::Seated;
         else if(flight_>480) frame_.result=Result::Missed;
     }
+    frame_.settleTicks=uint32_t(held_);
 }
 }

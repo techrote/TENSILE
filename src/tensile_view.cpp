@@ -21,12 +21,31 @@ namespace {
 using tensile::Result;
 using tensile::Chamber;
 constexpr COLORREF bg=RGB(16,21,26), muted=RGB(164,180,184), pale=RGB(227,231,229), teal=RGB(80,202,194), amber=RGB(244,188,80);
+enum class UiAction { Primary, Pause, View, Cutaway, Strain, Retry };
+struct Layout {
+    int hudTop;
+    std::array<RECT,3> tabs;
+    std::array<RECT,6> buttons;
+};
+Layout layout(int w,int h) {
+    Layout l{};l.hudTop=std::max(200,h-184);
+    const int tabWidth=std::min(154,(w-52)/3);
+    for(int i=0;i<3;i++) l.tabs[i]={18+i*(tabWidth+8),35,18+i*(tabWidth+8)+tabWidth,64};
+    const int top=h-42,bottom=h-10,gap=6,primary=std::max(135,w/5);
+    l.buttons[0]={18,top,18+primary,bottom};
+    const int start=18+primary+gap,rest=w-18-start-4*gap;
+    for(int i=0;i<5;i++) l.buttons[i+1]={start+i*gap+i*rest/5,top,start+i*gap+(i+1)*rest/5,bottom};
+    return l;
+}
+bool contains(RECT r,int x,int y) {return x>=r.left&&x<r.right&&y>=r.top&&y<r.bottom;}
 struct View {
     std::unique_ptr<tensile::SlingPress> game;
     bool dragging=false, paused=false, up=false, down=false, liftUp=false, liftDown=false, lowerUp=false, lowerDown=false, fine=false, showStrain=true, cutaway=true;
     int originX=0, originY=0, camera=2;
-    float originTarget=0, dragScale=1, scale=1;
-    POINT handle{}, liftHandle{}; bool liftSelected=false;
+    float originTarget=0, dragScale=1, scale=1, zoom=1;
+    POINT handle{}, liftHandle{}, pointer{-10000,-10000};
+    bool liftSelected=false, handleVisible=false, liftVisible=false;
+    int gripRadius() const { return std::max(20,int(scale*.06f)); }
     double carry=0;
     std::chrono::steady_clock::time_point last=std::chrono::steady_clock::now();
     bool transfer() const {return game->chamber()==Chamber::Transfer;}
@@ -35,17 +54,62 @@ struct View {
     bool bridge() const {return game->chamber()==Chamber::Bridge;}
     void select(Chamber chamber) {
         stopInput();game.reset();game=std::make_unique<tensile::SlingPress>(chamber);
-        paused=false;carry=0;camera=2;liftSelected=false;
+        paused=false;carry=0;camera=2;liftSelected=false;zoom=1;handleVisible=liftVisible=false;
     }
     bool canDraw() const {return game->frame().result==Result::Ready||game->frame().result==Result::Drawing;}
     void stopInput() { dragging=false; up=down=liftUp=liftDown=lowerUp=lowerDown=fine=false; }
     void focusLost() {stopInput();paused=true;carry=0;}
-    bool beginDrag(int x,int y) {
-        if(paused||!canDraw())return false;
+    int hitGrip(int x,int y) const {
+        if(paused||!canDraw()) return -1;
         auto dist=[&](POINT p){return std::hypot(float(x-p.x),float(y-p.y));};
-        const bool pickLift=transfer()&&dist(liftHandle)<dist(handle);
-        if(dist(pickLift?liftHandle:handle)>std::max(25.f,.12f*scale))return false;
-        stopInput();liftSelected=pickLift;
+        const float a=handleVisible?dist(handle):1e9f,b=transfer()&&liftVisible?dist(liftHandle):1e9f;
+        const float limit=float(gripRadius()+3);
+        if(std::min(a,b)>limit) return -1;
+        // If both projected rings overlap, Tab explicitly picks the desired grip.
+        if(a<=limit&&b<=limit&&std::abs(a-b)<6.f) return liftSelected?1:0;
+        return b<a?1:0;
+    }
+    bool primaryEnabled() const {
+        return paused||canDraw()||(transfer()&&game->frame().result==Result::Missed&&game->frame().broken==0);
+    }
+    const wchar_t* primaryLabel() const {
+        if(paused) return L"RESUME (P)";
+        if(canDraw()) return bridge()||transfer()?L"LOCK (SPACE)":L"OPEN RIB (SPACE)";
+        if(transfer()&&game->frame().result==Result::Missed&&game->frame().broken==0) return L"REOPEN (U)";
+        if(game->frame().result==Result::Released) return L"SETTLING...";
+        if(game->frame().result==Result::Seated) return L"COMPLETE";
+        return L"ATTEMPT ENDED";
+    }
+    bool clickUi(int x,int y,int w,int h) {
+        const auto l=layout(w,h);
+        for(int i=0;i<3;i++) if(contains(l.tabs[i],x,y)) {
+            if(game->chamber()!=Chamber(i)) select(Chamber(i));
+            return true;
+        }
+        for(int i=0;i<int(l.buttons.size());i++) if(contains(l.buttons[i],x,y)) {
+            switch(UiAction(i)) {
+            case UiAction::Primary:
+                if(primaryEnabled()) key(paused?'P':canDraw()?VK_SPACE:'U',true);
+                break;
+            case UiAction::Pause:key('P',true);break;
+            case UiAction::View:key('C',true);break;
+            case UiAction::Cutaway:key('X',true);break;
+            case UiAction::Strain:key('T',true);break;
+            case UiAction::Retry:key('R',true);break;
+            }
+            return true;
+        }
+        // Header/footer are UI, not world interaction.
+        return y<98||y>=l.hudTop;
+    }
+    void zoomBy(int delta) {
+        stopInput();zoom=std::clamp(zoom*(delta>0?1.12f:1.f/1.12f),.72f,1.55f);
+        handleVisible=liftVisible=false;
+    }
+    bool beginDrag(int x,int y) {
+        const int pick=hitGrip(x,y);
+        if(pick<0) return false;
+        stopInput();liftSelected=pick==1;
         dragging=true;originX=x;originY=y;originTarget=target();dragScale=(transfer()?(liftSelected?.43f:.53f):bridge()?.58f:.59f)*scale;return true;
     }
     void moveDrag(int x,int y) {
@@ -66,8 +130,8 @@ struct View {
         if(k=='3'||k==VK_F3) {select(Chamber::Transfer);return;}
         if(k==VK_TAB&&transfer()) {stopInput();liftSelected=!liftSelected;return;}
         if(k=='R') {stopInput();game->reset();paused=false;carry=0;}
-        if(k=='P') {paused=!paused;stopInput();carry=0;}
-        if(k=='C') {stopInput();camera=(camera+1)%3;}
+        if(k=='P'||k==VK_ESCAPE) {paused=!paused;stopInput();carry=0;}
+        if(k=='C') {stopInput();camera=(camera+1)%3;handleVisible=liftVisible=false;}
         if(k=='T') showStrain=!showStrain;
         if(k=='X') cutaway=!cutaway;
         if(k=='U'&&!paused&&game->reopen()) stopInput();
@@ -91,10 +155,10 @@ struct View {
             HBRUSH b=CreateSolidBrush(c); FillRect(buf,&q,b); DeleteObject(b);
         };
         solid({0,0,w,h},bg);
-        int hudTop=std::max(170,h-144);
+        const auto l=layout(w,h);const int hudTop=l.hudTop;
         float skew=camera==1?0.f:camera==2?-.62f:.50f, tilt=camera==1?0.f:.24f;
-        scale=std::max(1.f,std::min((w-80)/3.2f,(hudTop-100)/1.76f));
-        const float cy=hudTop-24;
+        scale=std::max(1.f,std::min((w-80)/3.2f,(hudTop-116)/1.76f)*zoom);
+        const float cy=hudTop-24+(zoom-1.f)*scale*.65f;
         auto project=[&](Vec3 p)->POINT {
             return {LONG(w*.45f+scale*(p.x+skew*p.z)),LONG(cy-scale*(p.y-tilt*p.z))};
         };
@@ -112,7 +176,7 @@ struct View {
             Ellipse(buf,p.x-r,p.y-r,p.x+r,p.y+r);SelectObject(buf,oldb);SelectObject(buf,oldp);DeleteObject(pen);
         };
         SetBkMode(buf,TRANSPARENT);
-        HFONT font=CreateFontW(-17,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
+        HFONT font=CreateFontW(-16,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
         auto normalFont=SelectObject(buf,font);
         for(int i=0;i<=12;i++) {
             const float x=-1.04f+i*.20f;
@@ -134,6 +198,7 @@ struct View {
             if(p.material==5) {bar.x+=p.position.x;bar.y+=p.position.y;bar.z+=p.position.z;++bars;}
             if(transfer()&&p.material==6){lift.x+=p.position.x;lift.y+=p.position.y;lift.z+=p.position.z;++lifts;}
         }
+        handleVisible=bars>0;liftVisible=lifts>0;
         if(bars) {bar.x/=bars;bar.y/=bars;bar.z/=bars;handle=project(bar);}
         if(lifts){lift.x/=lifts;lift.y/=lifts;lift.z/=lifts;liftHandle=project(lift);}
         std::stable_sort(ordered.begin(),ordered.end(),[&](auto a,auto b) {
@@ -194,61 +259,97 @@ struct View {
             }
         }
         line(project({1.18f,1.42f,-.35f}),handle,RGB(132,128,102));
-        if(canDraw()) {
-            ring(handle, std::max(14,int(scale*.05f)),teal);
+        auto cueArrow=[&](POINT p,int dx,int dy,const wchar_t* name,COLORREF colour) {
+            const int r=gripRadius();
+            POINT a{p.x+dx*(r+6),p.y+dy*(r+6)},b{p.x+dx*(r+28),p.y+dy*(r+28)};
+            line(a,b,colour,2);
+            POINT h1{b.x-dx*7-dy*5,b.y-dy*7+dx*5},h2{b.x-dx*7+dy*5,b.y-dy*7-dx*5};
+            line(h1,b,colour,2);line(h2,b,colour,2);
+            label(dx?b.x+4:b.x+7,dy<0?b.y-14:b.y+5,name,colour);
+        };
+        const int hovered=hitGrip(pointer.x,pointer.y);
+        if(canDraw()&&handleVisible) {
+            ring(handle,gripRadius(),hovered==0?pale:teal);
             POINT ghost=project(game->drawPose(game->target()));
             if(std::abs(game->draw()-game->target())>.025f) {line(handle,ghost,teal);ring(ghost,8,teal);}
+            if(!paused&&!dragging) cueArrow(handle,bridge()?1:0,bridge()?0:1,bridge()?L"PULL":transfer()?L"LOWER":L"DRAW",teal);
         }
         if(transfer()) {
             line(project({-.86f,1.42f,-.35f}),liftHandle,RGB(132,128,102),2);
-            if(canDraw()){ring(liftHandle,std::max(14,int(scale*.05f)),amber);
+            if(canDraw()&&liftVisible){ring(liftHandle,gripRadius(),hovered==1?pale:amber);
                 POINT ghost=project(game->liftPose(game->liftTarget()));
                 if(std::abs(game->lift()-game->liftTarget())>.025f){line(liftHandle,ghost,amber);ring(ghost,8,amber);}
-                label(liftHandle.x-28,liftHandle.y-38,L"LIFT",amber);
-                label(handle.x-22,handle.y-38,L"LOWER",teal);
-                ring(liftSelected?liftHandle:handle,25,pale);
+                if(!paused&&!dragging) cueArrow(liftHandle,0,-1,L"LIFT",amber);
+                ring(liftSelected?liftHandle:handle,gripRadius()+5,pale);
             }
         }
         const auto f=game->frame();
         const wchar_t* status=L"READY";
+        const wchar_t* advice=L"Choose the grip and draw the sling.";
         switch(f.result) {
-            case Result::Drawing: status=L"DRAWING";break;
-            case Result::Released: status=(bridge()||transfer())?L"ATTEMPT LOCKED / WAIT FOR SETTLEMENT":L"RIB OPENING / CARGO IN MOTION";break;
-            case Result::Seated: status=L"CARGO SEATED";break;
-            case Result::Torn: status=L"WEAVE TORN";break;
-            case Result::Missed: status=transfer()?L"CATCH MISSED / U TO REOPEN INTACT GRIPS":L"CATCH MISSED";break;
-            default: break;
+            case Result::Ready: advice=bridge()?L"Pull the teal ring to tear the orange seam.":transfer()?L"Lift amber, then lower teal to transfer cargo.":advice;break;
+            case Result::Drawing:
+                status=(bridge()||transfer())&&f.restQualified?L"IN CATCHER - NOT LOCKED":L"DRAWING";
+                advice=bridge()||transfer()?(f.restQualified?L"All cargo at rest. Lock the attempt to qualify.":L"Adjust the grips; lock when ready."):L"Draw the sling, then open the rib to release cargo.";
+                break;
+            case Result::Released:
+                status=bridge()||transfer()?L"ATTEMPT LOCKED":L"RIB OPENING / CARGO IN MOTION";
+                advice=f.restQualified?L"Qualifying consecutive resting ticks...":L"Wait for original cargo to settle inside the catcher.";
+                break;
+            case Result::Seated:status=L"CARGO SEATED - COMPLETE";advice=L"Resting dwell qualified. Retry or choose another chamber.";break;
+            case Result::Torn:status=L"WEAVE TORN";advice=L"Native links broke outside the allowed range. Retry.";break;
+            case Result::Missed:
+                status=L"CATCH MISSED";
+                advice=transfer()&&f.broken==0?L"Reopen intact grips; continue with the same physical cargo.":L"Cargo did not qualify before the attempt ended. Retry.";
+                break;
         }
         COLORREF result=f.result==Result::Seated?teal:(f.result==Result::Torn||f.result==Result::Missed?RGB(244,120,78):amber);
-        solid({0,0,w,76},RGB(22,30,35));
-        label(18,10,transfer()?L"TENSILE   /   TWIN-GRIP TRANSFER":bridge()?L"TENSILE   /   FRACTURE BRIDGE":L"TENSILE   /   THE SLING PRESS",pale);
-        label(18,32,transfer()?L"Lift amber (A/D), lower teal (E/Q), or drag. Tab selects W/S. Space locks. U reopens on miss.":bridge()?L"Pull ring right to sever orange seam; Space locks attempt. Near wall cutaway (view only). R retry.":L"Drag ring down or hold W/S / Up/Down. Shift = fine. Space opens rib. R retry.",muted);
-        label(18,53,L"1 Sling  2 Bridge  3 Transfer   P pause   C view   T strain   X cutaway   R retry  |  "+std::wstring(camera==1?L"SIDE":camera==2?L"REVERSE":L"OBLIQUE")+(cutaway?L" / CUTAWAY":L" / SOLID"),muted);
+        auto button=[&](RECT r,const wchar_t* text,bool enabled=true,bool active=false) {
+            const bool hot=enabled&&contains(r,pointer.x,pointer.y);
+            solid(r,active?RGB(34,97,93):hot?RGB(57,80,88):enabled?RGB(42,57,64):RGB(30,39,44));
+            SetTextColor(buf,enabled?pale:muted);
+            DrawTextW(buf,text,-1,&r,DT_SINGLELINE|DT_CENTER|DT_VCENTER|DT_NOPREFIX);
+        };
+        solid({0,0,w,98},RGB(22,30,35));
+        label(18,9,transfer()?L"TENSILE  /  TWIN-GRIP TRANSFER":bridge()?L"TENSILE  /  FRACTURE BRIDGE":L"TENSILE  /  THE SLING PRESS",pale);
+        if(w>=640) label(w-210,10,std::wstring(camera==1?L"SIDE":camera==2?L"REVERSE":L"OBLIQUE")+L"  /  "+std::to_wstring(int(zoom*100))+L"%",muted);
+        static constexpr const wchar_t* tabNames[]={L"1  Sling",L"2  Bridge",L"3  Transfer"};
+        for(int i=0;i<3;i++) button(l.tabs[i],tabNames[i],true,game->chamber()==Chamber(i));
+        label(18,75,transfer()?L"Drag the rings; A/D lift, E/Q lower. Tab selects W/S. Shift fine."
+                    :bridge()?L"Drag teal ring right; W/S or arrows. Orange links form the seam. Shift fine."
+                               :L"Drag teal ring down; W/S or arrows. Shift fine. Wheel zoom.",muted);
         solid({0,hudTop,w,h},RGB(23,31,37));
-        label(18,hudTop+8,paused?L"PAUSED   |   Press P to resume":status,result);
-        int barW=std::max(60,std::min(440,w-55));int left=18,y=hudTop+37;
-        auto pos=[&](float x){return left+int(std::clamp((x+(transfer()?0.f:.20f))/(transfer()?1.f:1.75f),0.f,1.f)*barW);};
-        solid({left,y,left+barW,y+9},RGB(49,63,70));
-        if(!bridge()&&!transfer()) {
-            solid({pos(.95f),y,pos(1.07f),y+9},RGB(69,137,93));
-            solid({pos(1.16f),y,left+barW,y+9},RGB(103,50,39));
-        } else if(bridge()) solid({pos(.40f),y,pos(1.3f),y+9},RGB(91,81,58));
-        line({pos(game->draw()),y-4},{pos(game->draw()),y+13},pale,3);
-        line({pos(game->target()),y-3},{pos(game->target()),y+12},teal,1);
-        if(transfer()){
-            solid({left,y,left+barW,y+9},RGB(49,63,70));
-            solid({left,y,pos(game->draw()),y+9},RGB(37,127,122));
-            line({pos(game->draw()),y-4},{pos(game->draw()),y+13},teal,3);
-            line({pos(game->target()),y-3},{pos(game->target()),y+12},pale,1);
-            solid({left,y+27,left+barW,y+36},RGB(49,63,70));
-            solid({left,y+27,pos(game->lift()),y+36},RGB(148,103,49));
-            line({pos(game->lift()),y+23},{pos(game->lift()),y+40},amber,3);
-            line({pos(game->liftTarget()),y+23},{pos(game->liftTarget()),y+40},pale,1);
-            label(left+barW+12,y-5,L"TEAL LOWER / E Q",teal);
-            label(left+barW+12,y+22,L"AMBER LIFT / A D",amber);
-        }
-        label(left,hudTop+(transfer()?81:51),transfer()?L"Lift "+std::to_wstring(int(game->lift()*100+.5f))+L"% / Lower "+std::to_wstring(int(game->draw()*100+.5f))+L"% | selected: "+(liftSelected?L"lift":L"lower"):L"Draw "+std::to_wstring(int(game->draw()*100+.5f))+L"%  / target "+std::to_wstring(int(target()*100+.5f))+L"%  |  "+std::wstring(bridge()?L"watch actual seam opening":L"green: 95-107%; red: overdraw"),pale);
-        label(18,hudTop+(transfer()?108:75),L"Peak strain "+std::to_wstring(int(peak*100))+L"%    |    "+(bridge()?L"seam broken "+std::to_wstring(f.seamBroken)+L"/"+std::to_wstring(game->seamLinks()):L"broken links "+std::to_wstring(f.broken))+L"    |    cargo seated "+std::to_wstring(f.inside)+L"/27",result);
+        label(18,hudTop+6,paused?L"PAUSED  /  P or Esc to resume":status,result);
+        label(18,hudTop+25,paused?L"State retained; movement input cleared.":advice,muted);
+        // Occupancy is not a success claim. The exact existing native acceptance
+        // predicate and consecutive tick count remain authoritative.
+        label(18,hudTop+46,L"IN CATCHER "+std::to_wstring(f.inside)+L"/27  |  original "+std::to_wstring(f.originalFound)+L"/27  |  "+(bridge()?L"seam "+std::to_wstring(f.seamBroken)+L"/"+std::to_wstring(game->seamLinks()):L"broken "+std::to_wstring(f.broken))+L"  |  strain "+std::to_wstring(int(peak*100))+L"%",pale);
+        const int left=18,barW=std::max(72,std::min(260,w/3));
+        const auto pos=[&](float x){return left+int(std::clamp((x+(transfer()?0.f:.20f))/(transfer()?1.f:1.75f),0.f,1.f)*barW);};
+        auto meter=[&](int y,float actual,float desired,COLORREF colour,const wchar_t* name) {
+            solid({left,y,left+barW,y+8},RGB(49,63,70));
+            if(transfer()) solid({left,y,pos(actual),y+8},colour);
+            else if(!bridge()) {
+                solid({pos(.95f),y,pos(1.07f),y+8},RGB(69,137,93));
+                solid({pos(1.16f),y,left+barW,y+8},RGB(103,50,39));
+            } else solid({pos(.40f),y,pos(1.3f),y+8},RGB(91,81,58));
+            line({pos(actual),y-4},{pos(actual),y+12},pale,3);line({pos(desired),y-3},{pos(desired),y+11},colour,1);
+            label(left+barW+12,y-6,std::wstring(name)+L" "+std::to_wstring(int(actual*100+.5f))+L"%  / target "+std::to_wstring(int(desired*100+.5f))+L"%",colour);
+        };
+        meter(hudTop+76,game->draw(),game->target(),teal,transfer()?L"LOWER":L"DRAW");
+        if(transfer()) meter(hudTop+101,game->lift(),game->liftTarget(),amber,L"LIFT");
+        const int dwellY=hudTop+126;
+        const int dwellW=barW;
+        solid({left,dwellY,left+dwellW,dwellY+7},RGB(49,63,70));
+        const int filled=int(dwellW*std::min(f.settleTicks,tensile::requiredSettledTicks)/tensile::requiredSettledTicks);
+        solid({left,dwellY,left+filled,dwellY+7},teal);
+        label(left+dwellW+12,dwellY-6,L"REST DWELL "+std::to_wstring(f.settleTicks)+L"/"+std::to_wstring(tensile::requiredSettledTicks)+(canDraw()?L"  (not started)":L""),muted);
+        button(l.buttons[0],primaryLabel(),primaryEnabled(),primaryEnabled());
+        button(l.buttons[1],paused?L"RESUME":L"PAUSE");
+        button(l.buttons[2],L"VIEW (C)");
+        button(l.buttons[3],L"CUT (X)",true,cutaway);
+        button(l.buttons[4],L"STRAIN (T)",true,showStrain);
+        button(l.buttons[5],L"RETRY (R)");
         SelectObject(buf,normalFont);DeleteObject(font);
     }
     void paint(HWND hwnd) {
@@ -286,12 +387,28 @@ LRESULT CALLBACK handle(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
             v->carry=std::clamp(v->carry,0.,.025);InvalidateRect(hwnd,nullptr,FALSE);return 0;
         }
         case WM_KEYDOWN:
-            if(wp==VK_ESCAPE) {DestroyWindow(hwnd);return 0;}
             v->key(UINT(wp),true,(lp&(1LL<<30))!=0); if(!v->dragging&&GetCapture()==hwnd) ReleaseCapture(); return 0;
         case WM_KEYUP:v->key(UINT(wp),false);return 0;
-        case WM_LBUTTONDOWN:
-            if(v->beginDrag(GET_X_LPARAM(lp),GET_Y_LPARAM(lp))) SetCapture(hwnd);return 0;
-        case WM_MOUSEMOVE:v->moveDrag(GET_X_LPARAM(lp),GET_Y_LPARAM(lp));return 0;
+        case WM_LBUTTONDOWN: {
+            RECT r{};GetClientRect(hwnd,&r);int x=GET_X_LPARAM(lp),y=GET_Y_LPARAM(lp);
+            if(v->clickUi(x,y,r.right,r.bottom)){if(GetCapture()==hwnd) ReleaseCapture();return 0;}
+            if(v->beginDrag(x,y)) SetCapture(hwnd);return 0;
+        }
+        case WM_MOUSEMOVE:
+            v->pointer={GET_X_LPARAM(lp),GET_Y_LPARAM(lp)};
+            v->moveDrag(v->pointer.x,v->pointer.y);{TRACKMOUSEEVENT t{sizeof(TRACKMOUSEEVENT),TME_LEAVE,hwnd,0};TrackMouseEvent(&t);}return 0;
+        case WM_MOUSELEAVE:v->pointer={-10000,-10000};return 0;
+        case WM_MOUSEWHEEL:
+            v->zoomBy(GET_WHEEL_DELTA_WPARAM(wp));if(GetCapture()==hwnd) ReleaseCapture();return 0;
+        case WM_SETCURSOR:
+            if(LOWORD(lp)==HTCLIENT){
+                POINT p{};GetCursorPos(&p);ScreenToClient(hwnd,&p);
+                RECT r{};GetClientRect(hwnd,&r);auto l=layout(r.right,r.bottom);
+                bool clickable=v->hitGrip(p.x,p.y)>=0;
+                for(auto b:l.tabs) clickable|=contains(b,p.x,p.y);
+                for(int i=0;i<int(l.buttons.size());i++) clickable|=contains(l.buttons[i],p.x,p.y)&&(i!=0||v->primaryEnabled());
+                SetCursor(LoadCursorW(nullptr,MAKEINTRESOURCEW(clickable?32649:32512)));return TRUE;
+            }break;
         case WM_LBUTTONUP:v->endDrag();if(GetCapture()==hwnd) ReleaseCapture();return 0;
         case WM_CAPTURECHANGED:v->endDrag();return 0;
         case WM_KILLFOCUS:v->focusLost();if(GetCapture()==hwnd) ReleaseCapture();return 0;
@@ -305,7 +422,15 @@ int witness(View& v,const std::filesystem::path& out) {
     auto check=[&](bool x,const char* label){std::printf("%s %s\n",x?"PASS":"FAIL",label);pass &= x;};
     auto tick=[&](int n){while(n--)v.step();};
     auto cap=[&](const wchar_t* s){check(v.capture(out/s),"actual offscreen renderer capture");};
+    auto click=[&](UiAction action,int w=1120,int h=780){const auto b=layout(w,h).buttons[int(action)];return v.clickUi((b.left+b.right)/2,(b.top+b.bottom)/2,w,h);};
     cap(L"01-start.bmp");
+    check(v.game->frame().originalFound==27&&v.game->frame().settleTicks==0,"fresh actual original stock and zero dwell");
+    check(!v.beginDrag(v.handle.x+v.gripRadius()+5,v.handle.y),"pick radius matches visible ring");
+    auto resetZoom=v.zoom;v.zoomBy(120);check(v.zoom>resetZoom&&!v.handleVisible,"zoom invalidates stale screen grip");v.zoom=resetZoom;
+    check(v.capture(out/L"01b-compact.bmp",704,491),"compact first-play layout captured");
+    cap(L"01c-start-1120.bmp");
+    check(click(UiAction::Pause)&&v.paused,"visible Pause button pauses");
+    check(click(UiAction::Primary)&&!v.paused,"visible primary resume button");
     check(!v.beginDrag(1,1),"outside handle rejected");
     tick(70);cap(L"02-settled.bmp");
     check(v.beginDrag(v.handle.x,v.handle.y),"physical on-screen handle picked");
@@ -319,21 +444,30 @@ int witness(View& v,const std::filesystem::path& out) {
     check(std::abs(v.game->draw()-.46f)<.01f,"held normal + fine keyboard rate");
     const float before=v.game->draw();v.key(VK_DOWN,true);v.focusLost();tick(120);
     check(v.paused&&v.game->draw()==before&&!v.down&&!v.dragging,"focus loss pauses and clears held input");cap(L"07-paused.bmp");
-    v.key('P',true);tick(90);check(v.game->draw()==before,"resume without stale input");
+    check(std::wstring(v.primaryLabel())==L"RESUME (P)","paused primary action is explicit");
+    v.key(VK_ESCAPE,true);tick(90);check(!v.paused&&v.game->draw()==before,"Escape resumes without stale input");
+    v.key(VK_ESCAPE,true);check(v.paused,"Escape pauses instead of closing");
+    check(click(UiAction::Primary)&&!v.paused,"resume keeps exact attempt");
     v.key('R',true);tick(70);cap(L"08-reset.bmp");check(v.beginDrag(v.handle.x,v.handle.y),"handle picks after camera and retry");v.moveDrag(v.originX,v.originY+int(v.dragScale*1.55f+.5f));v.endDrag();tick(260);
     check(v.game->frame().result==Result::Torn&&v.game->frame().broken>12,"overdraw physically tears weave");cap(L"09-torn.bmp");
     { unsigned torn=0; for(auto b:v.game->brokenMask()) torn+=std::popcount(b); check(torn==v.game->frame().broken&&torn>12,"actual broken-link mask matches solver broken count"); }
     check(v.game->stats().badParticles==0,"no numerically bad particles");
-    v.key('2',true);check(v.bridge()&&v.game->frame().result==Result::Ready&&v.game->seamLinks()==63,"select distinct fracture bridge");
+    {auto b=layout(1120,780).tabs[1];check(v.clickUi((b.left+b.right)/2,(b.top+b.bottom)/2,1120,780)&&v.bridge()&&v.game->frame().result==Result::Ready&&v.game->seamLinks()==63,"clickable chamber tab selects distinct fracture bridge");}
     tick(70);cap(L"10-bridge-start.bmp");check(v.game->frame().seamBroken==0&&v.game->frame().cargo.y>1.f,"bridge initially supports cargo");
     check(v.beginDrag(v.handle.x,v.handle.y),"bridge horizontal drag picks rendered handle");
     v.moveDrag(v.originX+int(v.dragScale*.15f+.5f),v.originY);v.endDrag();tick(220);
     check(v.game->frame().seamBroken==0&&v.game->frame().cargo.y>1.f,"underdraw leaves physical bridge intact");
-    v.key(VK_SPACE,true);tick(490);check(v.game->frame().result==Result::Missed&&v.game->frame().inside==0,"underdraw correctly misses");cap(L"11-bridge-missed.bmp");
+    check(click(UiAction::Primary),"lock button accepts the attempt without granting success");tick(490);
+    check(v.game->frame().result==Result::Missed&&v.game->frame().inside==0&&v.game->frame().settleTicks==0&&!v.game->frame().restQualified,"underdraw remains missed and zero qualifying dwell");cap(L"11-bridge-missed.bmp");
     v.key('R',true);tick(70);cap(L"12-bridge-reset.bmp");
     check(v.beginDrag(v.handle.x,v.handle.y),"bridge drag after reset");v.moveDrag(v.originX+int(v.dragScale*.65f+.5f),v.originY);v.endDrag();tick(50);cap(L"13-bridge-fracture.bmp");tick(170);
     check(v.game->frame().seamBroken==63&&v.game->frame().broken==63&&v.game->frame().inside==27,"seam alone fractures and lowers actual cargo");
-    v.key(VK_SPACE,true);tick(100);check(v.game->frame().result==Result::Seated&&v.game->frame().speed<.18f,"stable lower catch qualified");cap(L"14-bridge-seated.bmp");
+    check(v.game->frame().result==Result::Drawing&&v.game->frame().restQualified&&v.game->frame().settleTicks==0&&std::wstring(v.primaryLabel())==L"LOCK (SPACE)","27/27 at rest before lock is occupancy not completion");
+    cap(L"13b-in-catcher-not-locked.bmp");
+    check(click(UiAction::Primary)&&v.game->frame().result==Result::Released,"visible lock starts actual acceptance");
+    tick(1);check(v.game->frame().settleTicks==1&&v.game->frame().result==Result::Released,"one qualifying tick cannot complete");
+    cap(L"13c-locked-settling.bmp");
+    tick(19);check(v.game->frame().result==Result::Seated&&v.game->frame().speed<.18f&&v.game->frame().settleTicks==tensile::requiredSettledTicks,"stable lower catch qualified only after 20 ticks");cap(L"14-bridge-seated.bmp");
     v.key('C',true);cap(L"15-bridge-angle.bmp");
     check(v.game->stats().badParticles==0,"bridge native particles finite");
     v.key('1',true);check(!v.bridge()&&v.game->frame().result==Result::Ready&&v.game->scene().pos.size()==1279,"original sling exact scene restored on switch");
@@ -355,7 +489,7 @@ int witness(View& v,const std::filesystem::path& out) {
     v.key(VK_SPACE,true);tick(490);
     check(v.game->frame().result==Result::Missed&&v.game->frame().broken==0,"single grip fails without tearing");
     const auto stuck=v.game->frame();const auto frozen=v.game->particles();
-    v.key('U',true);
+    check(std::wstring(v.primaryLabel())==L"REOPEN (U)"&&click(UiAction::Primary),"visible reopen action available after intact miss");
     const auto& reopened=v.game->particles();
     bool exact=frozen.size()==reopened.size();
     for(size_t i=0;i<frozen.size()&&exact;++i)
@@ -364,6 +498,7 @@ int witness(View& v,const std::filesystem::path& out) {
     v.key('E',true);tick(100);v.key('E',false);tick(160);v.key(VK_SPACE,true);tick(100);
     check(v.game->frame().result==Result::Seated&&v.game->frame().inside==27&&v.game->frame().broken==0,"recovered missed attempt using direct lower grip");
     cap(L"17b-transfer-recovered.bmp");
+    check(!v.primaryEnabled()&&click(UiAction::Primary)&&v.game->frame().result==Result::Seated,"completed transfer primary disabled");
     v.key('U',true);check(v.game->frame().result==Result::Seated,"completed transfer cannot reopen");
     v.key('R',true);tick(70);cap(L"18-transfer-reset.bmp");
     check(v.game->lift()==0&&v.game->draw()==0,"both grips reset");

@@ -4,9 +4,11 @@
 namespace tensile {
 enum class Chamber { Sling, Bridge, Transfer };
 enum class Result { Ready, Drawing, Released, Seated, Torn, Missed };
+inline constexpr uint32_t requiredSettledTicks=20;
 struct Frame {
     Vec3 cargo{};
-    uint32_t inside=0, broken=0, seamBroken=0;
+    uint32_t inside=0, originalFound=0, broken=0, seamBroken=0, settleTicks=0;
+    bool restQualified=false;
     float speed=0;
     Result result=Result::Ready;
 };
