@@ -1,0 +1,129 @@
+#include "tensile_press.h"
+#include <algorithm>
+#include <bit>
+#include <array>
+
+namespace tensile {
+namespace {
+constexpr float r=.022f, pitch=2*r;
+constexpr uint32_t weave=0, payload=1, frame=2, receiver=3, rib=4, lug=5;
+constexpr int cargoSize=27;
+constexpr Vec3 front{.478f,.82f,0};
+Scene build() {
+    Scene s;
+    s.boxMin={-1.05f,0,-.55f}; s.boxMax={1.45f,1.7f,.55f};
+    s.substeps=16;
+    s.matCount=6;
+    auto material=[&](uint32_t id,const char* name,float red,float green,float blue,float friction,float mass,float stiff,float strain) {
+        auto& m=s.mat[id]; m.color[0]=red; m.color[1]=green; m.color[2]=blue;
+        m.friction=friction; m.density=mass; m.linkStiffness=stiff; m.linkBreak=strain;
+        s.matName[id]=name;
+    };
+    material(weave,"Woven sling",.19f,.69f,.72f,.31f,.65f,6e5f,.47f);
+    material(payload,"Sealed cargo",1,.72f,.25f,.31f,.85f,3e7f,0);
+    material(frame,"Steel anchor",.37f,.40f,.47f,.38f,1,1e7f,0);
+    material(receiver,"Catcher",.30f,.65f,.43f,.67f,1,1e7f,0);
+    material(rib,"Interlock rib",.78f,.29f,.22f,.56f,1,1e7f,0);
+    material(lug,"Draw bar",.55f,.77f,.78f,.30f,1,1e7f,0);
+    s.grips={{front},{{.52f,.61f,0}}};
+    std::array<std::vector<Link>,64> groups;
+    std::vector<uint64_t> used;
+    auto add=[&](float x,float y,float z,uint32_t m,uint32_t flags=0) {
+        uint32_t id=uint32_t(s.pos.size());
+        s.pos.push_back({x,y,z,r}); s.vel.push_back({}); s.phase.push_back(makePhase(m,flags,0));
+        s.source.push_back(m==payload?1:0); used.push_back(0);
+        return id;
+    };
+    auto link=[&](uint32_t a,uint32_t b,uint16_t m) {
+        unsigned g=std::countr_zero(~(used[a]|used[b]));
+        if(g>=groups.size()) throw "Invalid sling link coloring";
+        used[a]|=1ull<<g; used[b]|=1ull<<g;
+        const auto p=s.pos[a],q=s.pos[b];
+        groups[g].push_back({a,b,std::hypot(p.x-q.x,p.y-q.y,p.z-q.z),m});
+    };
+    constexpr int nx=30,nz=13;
+    for(int z=0;z<nz;z++) for(int x=0;x<nx;x++) {
+        float t=x/float(nx-1);
+        float y=.82f-.24f*std::sin(t*3.14159265f)+.105f*std::sin(t*3.14159265f)*(z-6)*(z-6)/36.f;
+        add(front.x+(x-nx+1)*pitch,y,(z-6)*pitch,x==nx-1?lug:weave,
+            x==0?kFlagPinned:x==nx-1?heldBy(0):0);
+    }
+    for(auto d: {std::array{1,0}, {0,1},{1,1},{1,-1},{2,0},{0,2}}) {
+        for(int z=0;z<nz;z++) for(int x=0;x<nx;x++) {
+            int X=x+d[0],Z=z+d[1];
+            if(X>=0&&X<nx&&Z>=0&&Z<nz) link(z*nx+x,Z*nx+X,weave);
+        }
+    }
+    const auto cargoStart=uint32_t(s.pos.size());
+    for(int z=0;z<3;z++) for(int y=0;y<3;y++) for(int x=0;x<3;x++)
+        add(-.292f+x*pitch,.67f+y*pitch,(z-1)*pitch,payload);
+    for(unsigned i=0;i<cargoSize;i++) for(unsigned j=i+1;j<cargoSize;j++) {
+        const auto a=s.pos[cargoStart+i],b=s.pos[cargoStart+j];
+        if(std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)<pitch*1.75f) link(cargoStart+i,cargoStart+j,payload);
+    }
+    for(int z=-6;z<=6;z++) for(int y=0;y<16;y++)
+        add(front.x-(nx-1)*pitch,.13f+y*pitch,z*pitch,frame,kFlagPinned);
+    for(int z=-7;z<=7;z++) for(int x=0;x<17;x++) {
+        add(.47f+x*pitch,.115f,z*pitch,receiver,kFlagPinned);
+        for(int y=1;y<7;y++) if(x==16||std::abs(z)==7) add(.47f+x*pitch,.115f+y*pitch,z*pitch,receiver,kFlagPinned);
+    }
+    for(int z=-6;z<=6;z++) for(int y=0;y<9;y++)
+        add(.52f,.34f+y*pitch,z*pitch,rib,heldBy(1));
+    s.groupStart={0};
+    for(auto& g:groups) if(!g.empty()) {
+        s.links.insert(s.links.end(),g.begin(),g.end());
+        s.groupStart.push_back(uint32_t(s.links.size()));
+    }
+    return s;
+}
+}
+SlingPress::SlingPress():scene_(build()) {
+    sim_.load(scene_,true);
+    sim_.snapshot(particles_);
+}
+void SlingPress::reset() {
+    sim_.reset();
+    frame_={}; draw_=desired_=open_=0; held_=flight_=0;
+    sim_.snapshot(particles_);
+}
+void SlingPress::drawBy(float delta) {
+    if (frame_.result!=Result::Ready && frame_.result!=Result::Drawing) return;
+    desired_=std::clamp(desired_+delta,-.20f,1.55f);
+    frame_.result=Result::Drawing;
+}
+void SlingPress::release() {
+    if(frame_.result==Result::Ready || frame_.result==Result::Drawing) frame_.result=Result::Released;
+}
+void SlingPress::advance() {
+    if(frame_.result==Result::Seated||frame_.result==Result::Missed||frame_.result==Result::Torn) return;
+    draw_+=std::clamp(desired_-draw_,-.014f,.014f);
+    if(frame_.result==Result::Released) {open_=std::min(1.f,open_+.018f); ++flight_;}
+    SimParams p; p.boxMin=scene_.boxMin;p.boxMax=scene_.boxMax;
+    p.dt=1.f/(60*scene_.substeps); p.sleeping=false; p.reproducible=true;
+    p.airDrag=.4f; p.gripCount=2;
+    p.grips[0]=scene_.grips[0]; p.grips[1]=scene_.grips[1];
+    const float stroke=std::min(draw_/.92f,1.f);
+    p.grips[0].center.x+=.15f*stroke+1.40f*std::max(draw_-1.16f,0.f);
+    p.grips[0].center.y-=.59f*stroke;
+    p.grips[1].center.y+=.73f*open_;
+    std::copy_n(scene_.mat,kMaxMaterials,p.mat);
+    sim_.step(p,scene_.substeps);
+    sim_.snapshot(particles_);
+    frame_.broken=sim_.stats().brokenLinks;
+    frame_.inside=0;frame_.speed=0;frame_.cargo={};
+    unsigned found=0;
+    for(const auto& v:particles_) if(v.source==1 && v.material==payload) {
+        ++found;
+        const auto c=v.position;
+        frame_.inside+=(c.x>.49f&&c.x<1.16f&&c.y>.10f&&c.y<.31f&&std::abs(c.z)<.27f);
+        frame_.speed=std::max(frame_.speed,std::hypot(v.velocity.x,v.velocity.y,v.velocity.z));
+        frame_.cargo.x+=c.x/cargoSize;frame_.cargo.y+=c.y/cargoSize;frame_.cargo.z+=c.z/cargoSize;
+    }
+    if(frame_.broken>12) frame_.result=Result::Torn;
+    else if(frame_.result==Result::Released) {
+        held_=found==cargoSize&&frame_.inside==cargoSize&&frame_.speed<.18f?held_+1:0;
+        if(held_>=20) frame_.result=Result::Seated;
+        else if(flight_>480) frame_.result=Result::Missed;
+    }
+}
+}

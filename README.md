@@ -2,7 +2,7 @@
 
 **Stretch the machine until it works.** TENSILE is a planned native 3D puzzle game about grabbing and deforming real cloth, elastic stock and brittle joins to get awkward cargo through compact industrial machinery. A cloth sling can carry a load, throw it, or tear and drop it depending on what the player actually does.
 
-**Status:** engine source and design kickoff only. The current executable is the unchanged Granularity VFX editor, not a playable TENSILE game.
+**Status:** first native Sling Press prototype. The separate `tensile-play` executable uses the imported CUDA solver; the original Granularity editor is unchanged. The game loop is tested headlessly; hands-on preview qualification is pending.
 
 - [Game design and implementation roadmap](docs/TENSILE-PLAN.md)
 - [Windows build and verification](docs/TENSILE-BUILD.md)

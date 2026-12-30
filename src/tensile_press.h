@@ -1,0 +1,31 @@
+#pragma once
+#include "sim.h"
+
+namespace tensile {
+enum class Result { Ready, Drawing, Released, Seated, Torn, Missed };
+struct Frame {
+    Vec3 cargo{};
+    uint32_t inside=0, broken=0;
+    float speed=0;
+    Result result=Result::Ready;
+};
+class SlingPress {
+    Scene scene_;
+    Sim sim_;
+    Frame frame_;
+    std::vector<ParticleSample> particles_;
+    float draw_=0, desired_=0, open_=0;
+    int held_=0, flight_=0;
+public:
+    SlingPress();
+    void reset();
+    void drawBy(float delta);
+    void release();
+    void advance();
+    const Frame& frame() const { return frame_; }
+    float draw() const { return draw_; }
+    const auto& particles() const { return particles_; }
+    const Scene& scene() const { return scene_; }
+    SimStats stats() { return sim_.stats(); }
+};
+}
