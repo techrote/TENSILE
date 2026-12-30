@@ -309,6 +309,8 @@ Scene buildRigScene(const RigRecipe& q){
     s.groupStart={0};for(auto& g:groups)if(!g.empty()){s.links.insert(s.links.end(),g.begin(),g.end());s.groupStart.push_back(uint32_t(s.links.size()));}
     return s;
 }
+// CPU contracts compile the production recipe/geometry builder without the CUDA solver methods.
+#ifndef TENSILE_RECIPE_ONLY
 SlingPress::SlingPress(Chamber chamber):SlingPress(builtInRecipe(chamber)) {}
 SlingPress::SlingPress(const RigRecipe& recipe):recipe_(recipe),chamber_(recipe.kind),cargoCount_(recipe.kind==Chamber::Cascade?cascadeLightCount+cascadeHeavyCount:countCargo(recipe)),scene_(buildRigScene(recipe)) {
     sim_.load(scene_,true);
@@ -564,4 +566,5 @@ void SlingPress::advance() {
     }
     frame_.settleTicks=uint32_t(held_);
 }
+#endif // TENSILE_RECIPE_ONLY
 }

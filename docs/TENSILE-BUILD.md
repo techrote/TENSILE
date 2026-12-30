@@ -98,3 +98,15 @@ M or **RIG** creates a fresh comparative fixture (explicit reset): weak upper se
 Select **7 Balance** / F7. A dense integral ballast rests on the left end of a native linked truss with genuine pinned centre-axis particles. A separate original linked payload is fastened on the right. Drag the teal support down or hold S/Down; W/Up raises the support again while drawing; Shift fine. Gravity and native links do the lifting; the support cannot directly drive the right stock. M/**RIG** swaps to a fresh otherwise identical light-ballast fixture to expose the failure. R retries current rig. Space/**ASSESS** locks the support command, then actual original payload height, stock recovery, motion and dwell determine the outcome. The labelled 2 m line is a height reference; it is not a collision plane.
 
 `tensile-play.exe --counterweight-witness output-folder` is the seventh minimal native test equivalent; verifies held negative, actual support grip, rising original stock, gravity transfer, exact reset, matched density negative, native rest and offscreen GDI rendering. This is an authored deformable lever with kinematic support and a native centre-axis pin, not a force-driven mechanical motor or a general rigid-body articulation API. See journal for particle/link counts, timing, and remaining Stage D.
+
+### CPU-only PR contract
+
+The `tests/tensile-host` CMake project builds the production scene and recipe builders, excluding only solver-owning `SlingPress` methods with the `TENSILE_RECIPE_ONLY` test definition. It needs no CUDA, GPU, Vulkan, or upstream submodules.
+
+```sh
+cmake -S tests/tensile-host -B build/tensile-host
+cmake --build build/tensile-host --config Release
+ctest --test-dir build/tensile-host -C Release --output-on-failure
+```
+
+Checks cover all seven selectable chambers, matched safety-net and counterweight variants, finite initial scene state, stock identity, link indices and independent colour groups, exact rest lengths, grip references, and malformed recipe rejection. The Linux/Windows PR workflow runs this CPU contract. It does not execute the solver or gameplay. The separate native SM75 tests above remain necessary for those claims.
