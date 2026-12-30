@@ -5,7 +5,7 @@
 #include <array>
 
 namespace tensile {
-enum class Chamber { Sling, Bridge, Transfer, Rebound, Cascade, Counterweight };
+enum class Chamber { Sling, Bridge, Transfer, Rebound, Cascade, Counterweight, Crane };
 enum class Result { Ready, Drawing, Released, Seated, Torn, Missed };
 inline constexpr uint32_t requiredSettledTicks=20;
 // Authored geometry, constraints, stock and receiver contracts. Positions are metres;
@@ -70,10 +70,13 @@ class SlingPress {
     float draw_=0, desired_=0, open_=0;
     float lift_=0, desiredLift_=0;
     int held_=0, flight_=0;
+    bool craneBlocked_=false;
     void advanceRebound();
     void advanceCascade();
     void advanceCounterweight();
     void sampleCounterweight();
+    void advanceCrane();
+    void sampleCrane();
 public:
     explicit SlingPress(Chamber chamber=Chamber::Sling);
     explicit SlingPress(const RigRecipe& recipe);
@@ -89,6 +92,8 @@ public:
     void advance();
     Chamber chamber() const { return chamber_; }
     Vec3 drawPose(float value) const;
+    Vec3 cranePose(float horizontal,float rise) const;
+    bool craneBlocked() const {return craneBlocked_;}
     uint32_t seamLinks() const;
     const Frame& frame() const { return frame_; }
     float draw() const { return draw_; }

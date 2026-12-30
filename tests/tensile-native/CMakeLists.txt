@@ -34,3 +34,6 @@ set_tests_properties(native-cascade-loadworks PROPERTIES LABELS GPU)
 
 add_test(NAME native-counterweight-balanceworks COMMAND tensile-play --counterweight-witness "${CMAKE_CURRENT_BINARY_DIR}/counterweight-witness")
 set_tests_properties(native-counterweight-balanceworks PROPERTIES LABELS GPU)
+
+add_test(NAME native-gantry-transfer COMMAND tensile-play --crane-witness "${CMAKE_CURRENT_BINARY_DIR}/crane-witness")
+set_tests_properties(native-gantry-transfer PROPERTIES LABELS GPU)
