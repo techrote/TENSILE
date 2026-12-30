@@ -5,7 +5,7 @@
 #include <array>
 
 namespace tensile {
-enum class Chamber { Sling, Bridge, Transfer, Rebound };
+enum class Chamber { Sling, Bridge, Transfer, Rebound, Cascade };
 enum class Result { Ready, Drawing, Released, Seated, Torn, Missed };
 inline constexpr uint32_t requiredSettledTicks=20;
 // Authored geometry, constraints, stock and receiver contracts. Positions are metres;
@@ -29,6 +29,8 @@ struct RigRecipe {
     Vec3 goalMin{.49f,.10f,-.27f},goalMax{1.16f,.31f,.27f};
     Vec3 ribOrigin{.52f,.34f,0},ribGripStart{.52f,.61f,0};
     float ribTravel=.73f;
+    // Built-in Cascade Loadworks comparison: weak, reinforced, no safety net.
+    int cascadeMode=0;
     // Optional secondary deformable catcher, actually pinned/linked by solver.
     bool catchNet=false;
     Vec3 netOrigin{.51f,.42f,0};
@@ -37,6 +39,7 @@ struct RigRecipe {
 };
 RigRecipe builtInRecipe(Chamber kind);
 RigRecipe workshopRecipe();
+RigRecipe cascadeRecipe(int mode=0);
 RigRecipe loadRecipe(const std::filesystem::path& file);
 Scene buildRigScene(const RigRecipe& recipe);
 struct Frame {
@@ -47,6 +50,10 @@ struct Frame {
     // Rebound chamber telemetry from actual native snapshot/links, never a scripted event.
     uint32_t latchBroken=0, targetBroken=0;
     float ramX=0, springExtension=0, peakRamSpeed=0, peakCargoSpeed=0;
+    // Cascade: census from actual original stock samples, grouped by identity.
+    std::array<uint32_t,2> upper{}, lower{}, heldAbove{}, floorContact{}, floorEver{}, outside{}, stockFound{};
+    std::array<float,2> stockMinY{},stockSpeed{},stockCenterY{};
+    float upperNetMinY=0, lowerNetMinY=0;
     Result result=Result::Ready;
 };
 class SlingPress {
@@ -57,10 +64,12 @@ class SlingPress {
     Sim sim_;
     Frame frame_;
     std::vector<ParticleSample> particles_;
+    std::vector<uint8_t> cascadeFloorSeen_;
     float draw_=0, desired_=0, open_=0;
     float lift_=0, desiredLift_=0;
     int held_=0, flight_=0;
     void advanceRebound();
+    void advanceCascade();
 public:
     explicit SlingPress(Chamber chamber=Chamber::Sling);
     explicit SlingPress(const RigRecipe& recipe);
