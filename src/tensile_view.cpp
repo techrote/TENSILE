@@ -24,13 +24,13 @@ constexpr COLORREF bg=RGB(16,21,26), muted=RGB(164,180,184), pale=RGB(227,231,22
 enum class UiAction { Primary, Pause, View, Cutaway, Strain, Retry };
 struct Layout {
     int hudTop;
-    std::array<RECT,4> tabs;
+    std::array<RECT,5> tabs;
     std::array<RECT,6> buttons;
 };
 Layout layout(int w,int h) {
     Layout l{};l.hudTop=std::max(200,h-184);
-    const int tabWidth=std::min(154,(w-60)/4);
-    for(int i=0;i<4;i++) l.tabs[i]={18+i*(tabWidth+8),35,18+i*(tabWidth+8)+tabWidth,64};
+    const int tabWidth=std::min(154,(w-60)/5);
+    for(int i=0;i<5;i++) l.tabs[i]={18+i*(tabWidth+8),35,18+i*(tabWidth+8)+tabWidth,64};
     const int top=h-42,bottom=h-10,gap=6,primary=std::max(135,w/5);
     l.buttons[0]={18,top,18+primary,bottom};
     const int start=18+primary+gap,rest=w-18-start-4*gap;
@@ -54,9 +54,10 @@ struct View {
     float target() const {return transfer()&&liftSelected?game->liftTarget():game->target();}
     void setTarget(float value) {if(transfer()&&liftSelected)game->setLift(value);else game->setDraw(value); }
     bool bridge() const {return game->chamber()==Chamber::Bridge;}
+    bool rebound() const {return game->chamber()==Chamber::Rebound;}
     void selectTab(int tab) {
         stopInput();game.reset();
-        game=tab==3?std::make_unique<tensile::SlingPress>(authored):std::make_unique<tensile::SlingPress>(Chamber(tab));
+        game=tab==3?std::make_unique<tensile::SlingPress>(authored):std::make_unique<tensile::SlingPress>(tab==4?Chamber::Rebound:Chamber(tab));
         selectedTab=tab;paused=false;carry=0;camera=2;liftSelected=false;zoom=1;handleVisible=liftVisible=false;
     }
     bool canDraw() const {return game->frame().result==Result::Ready||game->frame().result==Result::Drawing;}
@@ -77,15 +78,15 @@ struct View {
     }
     const wchar_t* primaryLabel() const {
         if(paused) return L"RESUME (P)";
-        if(canDraw()) return bridge()||transfer()?L"LOCK (SPACE)":L"OPEN RIB (SPACE)";
+        if(canDraw()) return rebound()?L"RELEASE (SPACE)":bridge()||transfer()?L"LOCK (SPACE)":L"OPEN RIB (SPACE)";
         if(transfer()&&game->frame().result==Result::Missed&&game->frame().broken==0) return L"REOPEN (U)";
-        if(game->frame().result==Result::Released) return L"SETTLING...";
+        if(game->frame().result==Result::Released) return rebound()?L"REBOUND...":L"SETTLING...";
         if(game->frame().result==Result::Seated) return L"COMPLETE";
         return L"ATTEMPT ENDED";
     }
     bool clickUi(int x,int y,int w,int h) {
         const auto l=layout(w,h);
-        for(int i=0;i<4;i++) if(contains(l.tabs[i],x,y)) {
+        for(int i=0;i<5;i++) if(contains(l.tabs[i],x,y)) {
             if(selectedTab!=i) selectTab(i);
             return true;
         }
@@ -113,10 +114,10 @@ struct View {
         const int pick=hitGrip(x,y);
         if(pick<0) return false;
         stopInput();liftSelected=pick==1;
-        dragging=true;originX=x;originY=y;originTarget=target();const auto& q=game->recipe();dragScale=std::abs(transfer()&&liftSelected?q.liftTravel.y:bridge()?q.drawTravel.x:q.drawTravel.y)*scale;return true;
+        dragging=true;originX=x;originY=y;originTarget=target();const auto& q=game->recipe();dragScale=std::abs(transfer()&&liftSelected?q.liftTravel.y:bridge()||rebound()?q.drawTravel.x:q.drawTravel.y)*scale;return true;
     }
     void moveDrag(int x,int y) {
-        if(dragging && !paused) setTarget(originTarget+(bridge()?x-originX:transfer()&&liftSelected?originY-y:y-originY)/std::max(1.f,dragScale));
+        if(dragging && !paused) setTarget(originTarget+(rebound()?originX-x:bridge()?x-originX:transfer()&&liftSelected?originY-y:y-originY)/std::max(1.f,dragScale));
     }
     void endDrag() {dragging=false;}
     void key(UINT k,bool press,bool repeat=false) {
@@ -132,6 +133,7 @@ struct View {
         if(k=='2'||k==VK_F2) {selectTab(1);return;}
         if(k=='3'||k==VK_F3) {selectTab(2);return;}
         if(k=='4'||k==VK_F4) {selectTab(3);return;}
+        if(k=='5'||k==VK_F5) {selectTab(4);return;}
         if(k==VK_TAB&&transfer()) {stopInput();liftSelected=!liftSelected;return;}
         if(k=='R') {stopInput();game->reset();paused=false;carry=0;}
         if(k=='P'||k==VK_ESCAPE) {paused=!paused;stopInput();carry=0;}
@@ -163,12 +165,12 @@ struct View {
         float skew=camera==1?0.f:camera==2?-.62f:.50f, tilt=camera==1?0.f:.24f;
         const auto& recipe=game->recipe();
         const float xExtent=recipe.boxMax.x-recipe.boxMin.x,zExtent=recipe.boxMax.z-recipe.boxMin.z,yExtent=recipe.boxMax.y-recipe.boxMin.y;
-        const float centerX=selectedTab==3?(recipe.boxMax.x+recipe.boxMin.x)*.5f:0.f;
-        const float centerZ=selectedTab==3?(recipe.boxMax.z+recipe.boxMin.z)*.5f:0.f;
-        scale=std::max(1.f,std::min((w-80)/(selectedTab==3?xExtent+std::abs(skew)*zExtent+.15f:3.2f),(hudTop-116)/(selectedTab==3?yExtent+std::abs(tilt)*zExtent+.06f:1.76f))*zoom);
+        const float centerX=selectedTab>=3?(recipe.boxMax.x+recipe.boxMin.x)*.5f:0.f;
+        const float centerZ=selectedTab>=3?(recipe.boxMax.z+recipe.boxMin.z)*.5f:0.f;
+        scale=std::max(1.f,std::min((w-80)/(selectedTab>=3?xExtent+std::abs(skew)*zExtent+.15f:3.2f),(hudTop-116)/(selectedTab>=3?yExtent+std::abs(tilt)*zExtent+.06f:1.76f))*zoom);
         const float cy=hudTop-24+(zoom-1.f)*scale*.65f;
         auto project=[&](Vec3 p)->POINT {
-            return {LONG(w*(selectedTab==3?.5f:.45f)+scale*(p.x-centerX+skew*(p.z-centerZ))),LONG(cy-scale*(p.y-recipe.boxMin.y-tilt*(p.z-centerZ)))};
+            return {LONG(w*(selectedTab>=3?.5f:.45f)+scale*(p.x-centerX+skew*(p.z-centerZ))),LONG(cy-scale*(p.y-recipe.boxMin.y-tilt*(p.z-centerZ)))};
         };
         auto line=[&](POINT a,POINT b,COLORREF c,int thickness=1) {
             HPEN pen=CreatePen(PS_SOLID,thickness,c);
@@ -186,9 +188,9 @@ struct View {
         SetBkMode(buf,TRANSPARENT);
         HFONT font=CreateFontW(-16,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
         auto normalFont=SelectObject(buf,font);
-        const float minX=selectedTab==3?recipe.boxMin.x:-1.04f,maxX=selectedTab==3?recipe.boxMax.x:1.43f,minZ=recipe.boxMin.z,maxZ=recipe.boxMax.z,ground=recipe.boxMin.y;
-        const Vec3 topRight{selectedTab==3?recipe.boxMax.x-.2f:1.18f,selectedTab==3?recipe.boxMax.y-.25f:1.42f,minZ+.20f};
-        const Vec3 topLeft{selectedTab==3?recipe.boxMin.x+.2f:-.85f,topRight.y,topRight.z};
+        const float minX=selectedTab>=3?recipe.boxMin.x:-1.04f,maxX=selectedTab>=3?recipe.boxMax.x:1.43f,minZ=recipe.boxMin.z,maxZ=recipe.boxMax.z,ground=recipe.boxMin.y;
+        const Vec3 topRight{selectedTab>=3?recipe.boxMax.x-.2f:1.18f,selectedTab>=3?recipe.boxMax.y-.25f:1.42f,minZ+.20f};
+        const Vec3 topLeft{selectedTab>=3?recipe.boxMin.x+.2f:-.85f,topRight.y,topRight.z};
         for(int i=0;i<=12;i++) {
             const float x=minX+i*(maxX-minX)/12;
             line(project({x,ground,minZ}),project({x,ground,maxZ}),RGB(38,49,56));
@@ -197,8 +199,10 @@ struct View {
             float z=minZ+i*(maxZ-minZ)/10;
             line(project({minX,ground,z}),project({maxX,ground,z}),RGB(38,49,56));
         }
-        line(project({topRight.x,ground,topRight.z}),project(topRight),RGB(67,77,89),7);
-        line(project(topRight),project(topLeft),RGB(67,77,89),7);
+        if(!rebound()){
+            line(project({topRight.x,ground,topRight.z}),project(topRight),RGB(67,77,89),7);
+            line(project(topRight),project(topLeft),RGB(67,77,89),7);
+        }
         const auto& particles=game->particles();const auto& scene=game->scene();
         std::vector<const ParticleSample*> byId(scene.pos.size(),nullptr), ordered;
         ordered.reserve(particles.size());
@@ -217,15 +221,18 @@ struct View {
                    (camera==2?-1.f:1.f)*b->position.z-.25f*b->position.x+.20f*b->position.y;
         });
         const auto broken=game->brokenMask();
-        float peak=0;
+        float peak=0;unsigned latchTotal=0,targetTotal=0;
         for(size_t i=0;i<scene.links.size();++i) {
-            const auto& l=scene.links[i]; if((l.material!=0&&l.material!=6&&l.material!=7) || (broken[i/32]&(1u<<(i%32)))) continue;
+            const auto& l=scene.links[i];
+            if(rebound()){latchTotal+=l.material==6;targetTotal+=l.material==4;}
+            if((rebound()?(l.material!=0&&l.material!=6&&l.material!=4):(l.material!=0&&l.material!=6&&l.material!=7)) || (broken[i/32]&(1u<<(i%32)))) continue;
             if(!byId[l.a]||!byId[l.b]) continue;
             Vec3 a=byId[l.a]->position,b=byId[l.b]->position;
-            float tension=std::max(0.f,(std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)/l.rest-1.f)/scene.mat[l.material].linkBreak);
+            float strain=std::max(0.f,std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)/l.rest-1.f);
+            float tension=rebound()?(l.material==0?strain/.75f:l.material==4?strain/.035f:strain/.20f):strain/scene.mat[l.material].linkBreak;
             peak=std::max(tension,peak);
-            if(l.rest>.056f) continue; // show only nearest warp/weft, not redundant support links
-            COLORREF c=l.material==6?RGB(222,121,50):l.material==7?RGB(94,155,116):RGB(54,128,134);
+            if(!rebound()&&l.rest>.056f) continue; // show only nearest warp/weft, not redundant support links
+            COLORREF c=l.material==6?RGB(222,121,50):l.material==4?RGB(239,161,77):l.material==7?RGB(94,155,116):RGB(54,128,134);
             if(showStrain) c=tension>.72f?RGB(244,106,52):tension>.38f?RGB(216,183,76):c;
             line(project(a),project(b),c,l.material==6?3:2);
         }
@@ -241,13 +248,14 @@ struct View {
         const float catchLeft=recipe.catcherX,catchRight=recipe.catcherX+(recipe.catcherColumns-1)*.044f;
         const float catchHeight=recipe.catcherY+(recipe.catcherWallRows-1)*.044f;
         auto isCatchCargo=[&](const ParticleSample* p){
-            return p->material==1&&p->position.x>catchLeft&&p->position.x<catchRight&&p->position.y<catchHeight&&std::abs(p->position.z-catchZ)<rimZ;
+            return !rebound()&&p->material==1&&p->position.x>catchLeft&&p->position.x<catchRight&&p->position.y<catchHeight&&std::abs(p->position.z-catchZ)<rimZ;
         };
         // The inspection cutaway renders the original solver particles, not a proxy payload.
         // The front wall remains physical; its outline is drawn below.
         auto particle=[&](const ParticleSample* p) {
             // View-only cutaway of the near catcher face. Native contacts stay intact.
-            if(cutaway&&p->material==3&&p->position.y>recipe.catcherY+.03f&&std::abs(p->position.z-nearZ)<.015f) return;
+            if(!rebound()&&cutaway&&p->material==3&&p->position.y>recipe.catcherY+.03f&&std::abs(p->position.z-nearZ)<.015f) return;
+            if(rebound()&&cutaway&&p->material==2&&p->position.x>1.60f&&p->position.z*(camera==2?-1.f:1.f)>.48f) return;
             auto q=project(p->position); int radius=std::max(2,int(scale*p->radius+(p->material==1?1.3f:.4f)));
             if(p->material==0||p->material==7) radius=std::max(2,radius/2);
             SelectObject(buf,brushes[p->material]);Ellipse(buf,q.x-radius,q.y-radius,q.x+radius+1,q.y+radius+1);
@@ -256,34 +264,40 @@ struct View {
         if(cutaway) for(const auto* p:ordered) if(isCatchCargo(p)) particle(p);
         SelectObject(buf,normalBrush);SelectObject(buf,normalPen);
         for(auto b:brushes) if(b) DeleteObject(b);
-        if(cutaway) {
+        if(cutaway&&!rebound()) {
             line(project({catchLeft,catchHeight,nearZ}),project({catchRight,catchHeight,nearZ}),RGB(76,124,96),1);
             line(project({catchLeft,recipe.catcherY,nearZ}),project({catchLeft,catchHeight,nearZ}),RGB(76,124,96),1);
             line(project({catchRight,recipe.catcherY,nearZ}),project({catchRight,catchHeight,nearZ}),RGB(76,124,96),1);
         }
-        if(bridge()) {
+        if(bridge()||rebound()) {
             // Draw actual intact visible weak links on top of the lattice to locate the seam.
             for(size_t i=0;i<scene.links.size();++i) {
                 const auto& l=scene.links[i];
-                if(l.material!=6||l.rest>.056f||(broken[i/32]&(1u<<(i%32)))||!byId[l.a]||!byId[l.b]) continue;
+                if(l.material!=(rebound()?4:6)||l.rest>.056f||(broken[i/32]&(1u<<(i%32)))||!byId[l.a]||!byId[l.b]) continue;
                 line(project(byId[l.a]->position),project(byId[l.b]->position),RGB(241,141,57),3);
             }
         }
-        line(project(topRight),handle,RGB(132,128,102));
+        if(!rebound())line(project(topRight),handle,RGB(132,128,102));
         auto cueArrow=[&](POINT p,int dx,int dy,const wchar_t* name,COLORREF colour) {
             const int r=gripRadius();
             POINT a{p.x+dx*(r+6),p.y+dy*(r+6)},b{p.x+dx*(r+28),p.y+dy*(r+28)};
             line(a,b,colour,2);
             POINT h1{b.x-dx*7-dy*5,b.y-dy*7+dx*5},h2{b.x-dx*7+dy*5,b.y-dy*7-dx*5};
             line(h1,b,colour,2);line(h2,b,colour,2);
-            label(dx?b.x+4:b.x+7,dy<0?b.y-14:b.y+5,name,colour);
+            label(dx<0?b.x-76:dx?b.x+4:b.x+7,dy<0?b.y-14:b.y+5,name,colour);
         };
+        if(rebound()){
+            auto labelWorld=[&](Vec3 p,const wchar_t* n,COLORREF c){const auto s=project(p);label(s.x,s.y,n,c);};
+            labelWorld({-.36f,1.30f,0},L"BREAKAWAY CURTAIN",amber);
+            labelWorld({.72f,.64f,.38f},L"RECOVERY BAY",teal);
+            labelWorld({-1.65f,.65f,.42f},L"TENSION BANKS",teal);
+        }
         const int hovered=hitGrip(pointer.x,pointer.y);
         if(canDraw()&&handleVisible) {
             ring(handle,gripRadius(),hovered==0?pale:teal);
             POINT ghost=project(game->drawPose(game->target()));
             if(std::abs(game->draw()-game->target())>.025f) {line(handle,ghost,teal);ring(ghost,8,teal);}
-            if(!paused&&!dragging) cueArrow(handle,bridge()?1:0,bridge()?0:1,bridge()?L"PULL":transfer()?L"LOWER":L"DRAW",teal);
+            if(!paused&&!dragging) cueArrow(handle,rebound()?-1:bridge()?1:0,(bridge()||rebound())?0:1,rebound()?L"PRELOAD":bridge()?L"PULL":transfer()?L"LOWER":L"DRAW",teal);
         }
         if(transfer()) {
             line(project(topLeft),liftHandle,RGB(132,128,102),2);
@@ -314,6 +328,14 @@ struct View {
                 advice=transfer()&&f.broken==0?L"Reopen intact grips; continue with the same physical cargo.":L"Cargo did not qualify before the attempt ended. Retry.";
                 break;
         }
+        if(rebound()){
+            if(f.result==Result::Ready){status=L"READY";advice=L"Draw the latch ring left to tension the banks, then release.";}
+            if(f.result==Result::Drawing){status=L"ELASTIC BANKS LOADING";advice=L"Observe actual stretch; release when ready.";}
+            if(f.result==Result::Released){status=L"LATCH RELEASED / NATIVE REBOUND";advice=L"Ram opens the seam; the original stock must come to rest past the curtain.";}
+            if(f.result==Result::Seated){status=L"BREACH AND RECOVERY - COMPLETE";advice=L"Seam severed; original stock at rest. Retry to compare tension.";}
+            if(f.result==Result::Missed){status=L"BREACH INCOMPLETE";advice=L"Latch may snap without enough stored tension to deliver stock. Retry.";}
+            if(f.result==Result::Torn)advice=L"Unexpected collateral fracture. Retry.";
+        }
         COLORREF result=f.result==Result::Seated?teal:(f.result==Result::Torn||f.result==Result::Missed?RGB(244,120,78):amber);
         auto button=[&](RECT r,const wchar_t* text,bool enabled=true,bool active=false) {
             const bool hot=enabled&&contains(r,pointer.x,pointer.y);
@@ -325,9 +347,9 @@ struct View {
         const std::wstring title(recipe.name.begin(),recipe.name.end());
         label(18,9,L"TENSILE  /  "+title,pale);
         if(w>=640) label(w-210,10,std::wstring(camera==1?L"SIDE":camera==2?L"REVERSE":L"OBLIQUE")+L"  /  "+std::to_wstring(int(zoom*100))+L"%",muted);
-        static constexpr const wchar_t* tabNames[]={L"1  Sling",L"2  Bridge",L"3  Transfer",L"4  Authored"};
-        for(int i=0;i<4;i++) button(l.tabs[i],tabNames[i],true,selectedTab==i);
-        label(18,75,transfer()?L"Drag the rings; A/D lift, E/Q lower. Tab selects W/S. Shift fine."
+        static constexpr const wchar_t* tabNames[]={L"1  Sling",L"2  Bridge",L"3  Transfer",L"4  Authored",L"5  Rebound"};
+        for(int i=0;i<5;i++) button(l.tabs[i],tabNames[i],true,selectedTab==i);
+        label(18,75,rebound()?L"Drag latch left; S/Down preload, W/Up ease. Space releases. Shift fine.":transfer()?L"Drag the rings; A/D lift, E/Q lower. Tab selects W/S. Shift fine."
                     :bridge()?L"Drag teal ring right; W/S or arrows. Orange links form the seam. Shift fine."
                                :L"Drag teal ring down; W/S or arrows. Shift fine. Wheel zoom.",muted);
         solid({0,hudTop,w,h},RGB(23,31,37));
@@ -336,12 +358,13 @@ struct View {
         // Occupancy is not a success claim. The exact existing native acceptance
         // predicate and consecutive tick count remain authoritative.
         const auto cargoCount=std::to_wstring(game->cargoCount());
-        label(18,hudTop+46,L"IN CATCHER "+std::to_wstring(f.inside)+L"/"+cargoCount+L"  |  original "+std::to_wstring(f.originalFound)+L"/"+cargoCount+L"  |  "+(bridge()?L"seam "+std::to_wstring(f.seamBroken)+L"/"+std::to_wstring(game->seamLinks()):L"broken "+std::to_wstring(f.broken))+L"  |  strain "+std::to_wstring(int(peak*100))+L"%",pale);
+        if(rebound())label(18,hudTop+46,L"FUSES "+std::to_wstring(f.latchBroken)+L"/"+std::to_wstring(latchTotal)+L"  |  SEAM "+std::to_wstring(f.targetBroken)+L"/"+std::to_wstring(targetTotal)+L"  |  RECOVERY ZONE "+std::to_wstring(f.inside)+L"/"+cargoCount,pale);
+        else label(18,hudTop+46,L"IN CATCHER "+std::to_wstring(f.inside)+L"/"+cargoCount+L"  |  original "+std::to_wstring(f.originalFound)+L"/"+cargoCount+L"  |  "+(bridge()?L"seam "+std::to_wstring(f.seamBroken)+L"/"+std::to_wstring(game->seamLinks()):L"broken "+std::to_wstring(f.broken))+L"  |  strain "+std::to_wstring(int(peak*100))+L"%",pale);
         const int left=18,barW=std::max(72,std::min(260,w/3));
-        const auto pos=[&](float x){return left+int(std::clamp((x+(transfer()?0.f:.20f))/(transfer()?1.f:1.75f),0.f,1.f)*barW);};
+        const auto pos=[&](float x){return left+int(std::clamp((x+((transfer()||rebound())?0.f:.20f))/((transfer()||rebound())?1.f:1.75f),0.f,1.f)*barW);};
         auto meter=[&](int y,float actual,float desired,COLORREF colour,const wchar_t* name) {
             solid({left,y,left+barW,y+8},RGB(49,63,70));
-            if(transfer()) solid({left,y,pos(actual),y+8},colour);
+            if(transfer()||rebound()) solid({left,y,pos(actual),y+8},colour);
             else if(!bridge()&&selectedTab<3) {
                 solid({pos(.95f),y,pos(1.07f),y+8},RGB(69,137,93));
                 solid({pos(1.16f),y,left+barW,y+8},RGB(103,50,39));
@@ -349,7 +372,8 @@ struct View {
             line({pos(actual),y-4},{pos(actual),y+12},pale,3);line({pos(desired),y-3},{pos(desired),y+11},colour,1);
             label(left+barW+12,y-6,std::wstring(name)+L" "+std::to_wstring(int(actual*100+.5f))+L"%  / target "+std::to_wstring(int(desired*100+.5f))+L"%",colour);
         };
-        meter(hudTop+76,game->draw(),game->target(),teal,transfer()?L"LOWER":L"DRAW");
+        meter(hudTop+76,game->draw(),game->target(),teal,rebound()?L"PRELOAD":transfer()?L"LOWER":L"DRAW");
+        if(rebound())label(18,hudTop+95,L"Actual spring extension "+std::to_wstring(int(f.springExtension*1000))+L" mm  |  peak ram/stock "+std::to_wstring(int(f.peakRamSpeed*100))+L"/"+std::to_wstring(int(f.peakCargoSpeed*100))+L" cm/s",muted);
         if(transfer()) meter(hudTop+101,game->lift(),game->liftTarget(),amber,L"LIFT");
         const int dwellY=hudTop+126;
         const int dwellW=barW;
@@ -568,19 +592,67 @@ int recipeWitness(View& v,const std::filesystem::path& out) {
     cap(L"05-authored-finished.bmp");
     return pass?0:1;
 }
+int reboundWitness(View& v,const std::filesystem::path& out){
+    std::filesystem::create_directories(out);bool ok=true;
+    auto check=[&](bool x,const char* n){std::printf("%s %s\n",x?"PASS":"FAIL",n);ok&=x;};
+    std::vector<float> gpuMs,wallMs;
+    auto tick=[&](int n){while(n--){
+        const bool active=v.game->frame().result==Result::Released;
+        const auto t0=std::chrono::steady_clock::now();v.step();
+        if(active){wallMs.push_back(std::chrono::duration<float,std::milli>(std::chrono::steady_clock::now()-t0).count());gpuMs.push_back(v.game->stats().gpuMs);}
+    }};
+    auto cap=[&](const wchar_t* n){check(v.capture(out/n),"actual rebound native renderer capture");};
+    auto show=[&](const char* name){const auto& f=v.game->frame();std::printf("%s result=%d ram_x=%.3f spring_extension=%.3f fuses=%u seam=%u stock_x=%.3f in=%u speed=%.3f peak_cargo=%.3f dwell=%u bad=%u gpu_ms=%.3f\n",name,int(f.result),f.ramX,f.springExtension,f.latchBroken,f.targetBroken,f.cargo.x,f.inside,f.speed,f.peakCargoSpeed,f.settleTicks,v.game->stats().badParticles,v.game->stats().gpuMs);};
+    v.selectTab(0);const auto tab=layout(704,491).tabs[4];
+    check(v.clickUi((tab.left+tab.right)/2,(tab.top+tab.bottom)/2,704,491)&&v.rebound(),"compact fifth tab selects actual rebound chamber");
+    check(v.capture(out/L"00-rebound-compact.bmp",704,491),"compact rebound controls and scene captured");
+    const auto& s=v.game->scene();const auto initial=v.game->particles();
+    const auto dynamicCount=std::count_if(s.phase.begin(),s.phase.end(),[](uint32_t p){return (p&kFlagPinned)==0;});
+    std::printf("free dynamic particles=%zu of %zu (pinned includes driven latch)\n",size_t(dynamicCount),s.pos.size());
+    std::printf("rebound particles=%zu links=%zu substeps=%d stock=%u\n",s.pos.size(),s.links.size(),s.substeps,v.game->cargoCount());
+    check(v.rebound()&&s.pos.size()==3960&&s.links.size()==24683&&v.game->cargoCount()==275,"actual full-sized native fixture");
+    cap(L"01-rebound-start.bmp");
+    v.game->setDraw(1);tick(120);show("held full");cap(L"02-rebound-preloaded.bmp");
+    const auto pre=v.game->frame();tick(200);show("held full no release");
+    check(pre.springExtension>.45f&&v.game->frame().springExtension>.45f&&v.game->frame().broken==0&&std::abs(v.game->frame().ramX-pre.ramX)<.01f&&std::abs(v.game->frame().cargo.x-pre.cargo.x)<.01f,"held contrast: stored extension, no release, no tear or transferred stock");
+    v.key('R',true);const auto& reset=v.game->particles();
+    bool exact=reset.size()==initial.size();for(size_t i=0;i<reset.size()&&exact;i++)exact=reset[i].id==initial[i].id&&reset[i].position.x==initial[i].position.x&&reset[i].position.y==initial[i].position.y&&reset[i].position.z==initial[i].position.z;
+    check(exact&&v.game->frame().broken==0,"reset restores exact native initial scene");
+    v.game->setDraw(.20f/.75f);tick(120);v.key(VK_SPACE,true);tick(500);show("short draw");
+    check(v.game->frame().result==Result::Missed&&v.game->frame().latchBroken==168&&v.game->frame().targetBroken<404&&v.game->frame().inside==0&&v.game->frame().settleTicks==0,"short draw opens latch but cannot cause complete breach/recovery");cap(L"03-rebound-short.bmp");
+    v.key('R',true);cap(L"04-rebound-retry.bmp");
+    check(v.beginDrag(v.handle.x,v.handle.y),"actual left-directed latch handle picks");
+    v.moveDrag(v.originX-int(v.dragScale+1.f),v.originY);v.endDrag();
+    tick(120);show("full drag");check(v.game->draw()>.99f&&v.game->frame().broken==0,"full UI drag builds tension without early failure");cap(L"05-rebound-full.bmp");
+    gpuMs.clear();wallMs.clear();
+    const auto before=v.game->frame();const auto button=layout(1120,780).buttons[0];
+    check(v.clickUi((button.left+button.right)/2,(button.top+button.bottom)/2,1120,780)&&v.game->frame().result==Result::Released,"primary action releases strained native latch");
+    tick(1);show("release+1");const auto first=v.game->frame();
+    check(first.latchBroken==168&&first.targetBroken==0&&first.ramX>before.ramX+.20f&&first.springExtension<before.springExtension,"latch snaps first; real elastic relaxation accelerates ram before seam fracture");
+    tick(3);show("release+4");check(v.game->frame().targetBroken>0,"seam fracture follows real ram movement");cap(L"06-rebound-impact.bmp");
+    tick(30);show("release+34");check(v.game->frame().targetBroken==404&&v.game->frame().peakCargoSpeed>.5f,"all sacrificial seam links sever and stock accelerates by physical contacts");cap(L"07-rebound-breach.bmp");
+    tick(500);show("release finished");
+    check(v.game->frame().result==Result::Seated&&v.game->frame().originalFound==275&&v.game->frame().inside==275&&v.game->frame().settleTicks==tensile::requiredSettledTicks&&v.game->frame().broken==572&&v.game->stats().badParticles==0,"successful full breach recovers all original stock with actual resting dwell, zero collateral and finite particles");
+    auto quantile=[](std::vector<float> v,float q){std::sort(v.begin(),v.end());return v.empty()?0.f:v[size_t((v.size()-1)*q)];};
+    std::printf("released active ticks=%zu solver_ms_p50=%.3f solver_ms_p95=%.3f native_step_wall_ms_p50=%.3f native_step_wall_ms_p95=%.3f (not renderer FPS)\n",gpuMs.size(),quantile(gpuMs,.5f),quantile(gpuMs,.95f),quantile(wallMs,.5f),quantile(wallMs,.95f));
+    cap(L"08-rebound-complete.bmp");
+    return ok?0:1;
+}
 }
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     int argc=0; LPWSTR* argv=CommandLineToArgvW(GetCommandLineW(),&argc);
     bool testing=argc==3&&std::wstring(argv[1])==L"--witness";
+    bool reboundTesting=argc==3&&std::wstring(argv[1])==L"--rebound-witness";
     bool recipeTesting=argc==4&&std::wstring(argv[1])==L"--recipe-witness";
     bool recipeLaunch=argc==3&&std::wstring(argv[1])==L"--recipe";
-    std::filesystem::path out=testing?std::filesystem::path(argv[2]):recipeTesting?std::filesystem::path(argv[3]):std::filesystem::path();
+    std::filesystem::path out=(testing||reboundTesting)?std::filesystem::path(argv[2]):recipeTesting?std::filesystem::path(argv[3]):std::filesystem::path();
     std::filesystem::path rec=(recipeTesting||recipeLaunch)?std::filesystem::path(argv[2]):std::filesystem::path();
     LocalFree(argv);
-    if(testing||recipeTesting) setFatalQuiet(true);
+    if(testing||recipeTesting||reboundTesting) setFatalQuiet(true);
     View v;
     if(recipeTesting||recipeLaunch)v.authored=tensile::loadRecipe(rec);
-    v.selectTab(recipeTesting||recipeLaunch?3:0);
+    v.selectTab(reboundTesting?4:recipeTesting||recipeLaunch?3:0);
+    if(reboundTesting) return reboundWitness(v,out);
     if(recipeTesting) return recipeWitness(v,out);
     if(testing) return witness(v,out);
     WNDCLASSW wc{};wc.hInstance=inst;wc.lpfnWndProc=handle;
@@ -591,4 +663,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     if(!hwnd) return 2;ShowWindow(hwnd,show);SetTimer(hwnd,1,12,nullptr);
     MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
     return int(msg.wParam);
-} catch(const std::exception& e) {if(wcsstr(GetCommandLineW(),L"--witness")||wcsstr(GetCommandLineW(),L"--recipe-witness"))std::fprintf(stderr,"%s\n",e.what());else MessageBoxA(nullptr,e.what(),"TENSILE startup error",MB_OK|MB_ICONERROR);return 3;}
+} catch(const std::exception& e) {if(wcsstr(GetCommandLineW(),L"--witness")||wcsstr(GetCommandLineW(),L"--recipe-witness")||wcsstr(GetCommandLineW(),L"--rebound-witness"))std::fprintf(stderr,"%s\n",e.what());else MessageBoxA(nullptr,e.what(),"TENSILE startup error",MB_OK|MB_ICONERROR);return 3;}

@@ -123,7 +123,7 @@ For every productive wake:
 | Baseline | Existing tested draft | Native 3/3, three chambers; launch but no comprehensive foreground qualification |
 | A: controls and honest goals | Implemented; native/offscreen qualification | Clickable chambers/actions, actual ring cues and wheel zoom; occupancy and exact 20-tick dwell separate. 83 passing native action/render records, both core witnesses exit zero; foreground/manual qualification remains open. |
 | B: reusable scene/actions | Native recipe foundation qualified; further action vocabulary as required by C–F | Strict v1 template overrides, fourth native Twin-Net Catchworks, 2,885 particles / 8,632 links, exact reset and changed-stroke negative. All 3 legacy scene fingerprints and witnesses match. Generic latch/winch/robot and construction remain open. |
-| C: stored energy, fracture, large mechanisms | Open | Prove genuine new linked energy-release and catch/cascade with substantial real active stock |
+| C: stored energy, fracture, large mechanisms | C1 rebound and breach qualified; wider repertoire open | Fifth Rebound Breach Hall: 3,960 total / 2,849 free dynamic particles, 24,683 links; real 168 fuse-latch release then 404 weak seam links fracture, 275/275 downstream cargo physically recovered with 20 resting ticks. Held/short-draw negatives. Next larger catch/overload/counterweight/cascade, not repetitive ram variants. |
 | D: embodied manipulation | Open | Kinematic grips exist; no solved crane/robot yet |
 | E: elaborate authored progression | Open | Combine new mechanisms, not more tiny variants |
 | F: editable construction + chaos | Open | Build editable native scene format and real player-authored stock |

@@ -77,3 +77,10 @@ IN CATCHER counts original particles inside the goal volume, not a completed att
 
 Select chamber 4 / Authored for Twin-Net Catchworks. Use `--recipe examples/tensile/dual-net.tensile` to load editable source parameters or inspect [recipe reference](TENSILE-RECIPES.md). The fourth native CTest runs the supplied real dual-net fixture witness. It checks physical occupancy, reset, two-grip delivery, dwell and catcher deformation; it is not a validator for every arbitrary custom machine.
 
+### Stage C1 — Rebound Breach Hall
+
+Select **5 Rebound** (or F5). Drag the latch ring left or hold S / Down to load two native elastic tension banks; W / Up eases the pull. Shift provides fine control. Click RELEASE or Space once the desired stroke is reached. The actuator freezes and changes only the fuse-link class's strain-to-failure so native stored tension snaps the fuses; the linked ram is then free to rebound. No scripted velocity is applied.
+
+The ram strikes a bottom-centre breakaway curtain panel. Its weak native seam is distinct from the intact curtain structure, and the detached panel physically reaches the separate original downstream stock. A real pinned retaining wall stops the stock; it can bounce back. The objective requires all original stock physically at rest in the recovery zone, all fuse and seam links parted, and 20 qualifying consecutive ticks. Occupancy alone is not completion. Short draws can release the fuse without opening the entire seam or moving stock. X is purely a view cutaway of the receiving-wall edge. R recreates the original native geometry. 
+
+`tensile-play.exe --rebound-witness output-folder` exercises the same fixture via real native solver and offscreen controls/rendering, including a loaded no-release negative, short-draw negative, full visible grip drag and release, exact reset and native settling. This fixture is a built-in Stage C native machine, not yet an external v1 recipe type, reusable arbitrary latch API or force-integrated crane.

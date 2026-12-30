@@ -5,7 +5,7 @@
 #include <array>
 
 namespace tensile {
-enum class Chamber { Sling, Bridge, Transfer };
+enum class Chamber { Sling, Bridge, Transfer, Rebound };
 enum class Result { Ready, Drawing, Released, Seated, Torn, Missed };
 inline constexpr uint32_t requiredSettledTicks=20;
 // Authored geometry, constraints, stock and receiver contracts. Positions are metres;
@@ -44,6 +44,9 @@ struct Frame {
     uint32_t inside=0, originalFound=0, broken=0, seamBroken=0, settleTicks=0;
     bool restQualified=false;
     float speed=0;
+    // Rebound chamber telemetry from actual native snapshot/links, never a scripted event.
+    uint32_t latchBroken=0, targetBroken=0;
+    float ramX=0, springExtension=0, peakRamSpeed=0, peakCargoSpeed=0;
     Result result=Result::Ready;
 };
 class SlingPress {
@@ -57,6 +60,7 @@ class SlingPress {
     float draw_=0, desired_=0, open_=0;
     float lift_=0, desiredLift_=0;
     int held_=0, flight_=0;
+    void advanceRebound();
 public:
     explicit SlingPress(Chamber chamber=Chamber::Sling);
     explicit SlingPress(const RigRecipe& recipe);

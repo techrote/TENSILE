@@ -37,8 +37,47 @@ void validate(const RigRecipe& q){
     require(total<=kMaxParticles,"Authored scene exceeds native particle limit");
 }
 }
+namespace {
+// Fixed, independently qualified Stage C fixture. Generic runtime motors and graph editing are later milestones.
+Scene buildRebound() {
+ Scene s; s.boxMin={-2.0f,0,-1.1f};s.boxMax={2.2f,1.6f,1.1f};s.substeps=16;s.matCount=8;s.grips={{{-0.66f,.20f,0}}};
+ std::array<std::vector<Link>,64> gs; std::vector<uint64_t> used; const float r=.022f,p=.044f;
+ auto mat=[&](int i,float density,float stiff,float br,float fric){s.mat[i].density=density;s.mat[i].linkStiffness=stiff;s.mat[i].linkBreak=br;s.mat[i].friction=fric;s.mat[i].linkDamping=.006f;};
+ mat(0,1,400000.f,0,.1f);mat(1,.65f,3e7f,0,.02f);mat(2,1,3e7f,0,.1f);mat(3,1,2e7f,0,.01f);mat(4,.4f,1.5e6f,.035f,.1f);mat(5,1,1e7f,0,.1f);mat(6,1,3e7f,0,.1f);mat(7,1,1.5e6f,0,.1f);
+ auto add=[&](float x,float y,float z,int m,uint32_t f=0,uint32_t source=0){uint32_t n=uint32_t(s.pos.size());s.pos.push_back({x,y,z,r});s.vel.push_back({});s.phase.push_back(makePhase(m,f,0));s.source.push_back(source);used.push_back(0);return n;};
+ auto link=[&](int a,int b,int m){auto n=std::countr_zero(~(used[a]|used[b]));if(n>=64)throw std::runtime_error("group");used[a]|=1ull<<n;used[b]|=1ull<<n;auto A=s.pos[a],B=s.pos[b];gs[n].push_back({uint32_t(a),uint32_t(b),std::hypot(A.x-B.x,A.y-B.y,A.z-B.z),uint16_t(m)});};
+ auto block=[&](int nx,int ny,int nz,float ox,float oy,float oz,int m,uint32_t f,uint32_t source,bool fixedTop=false){auto off=uint32_t(s.pos.size());
+ for(int z=0;z<nz;z++)for(int y=0;y<ny;y++)for(int x=0;x<nx;x++)add(ox+x*p,oy+y*p,oz+z*p,m,f|((fixedTop&&y==ny-1)?kFlagPinned:0),source);
+ for(int z=0;z<nz;z++)for(int y=0;y<ny;y++)for(int x=0;x<nx;x++)for(int Z=std::max(0,z-1);Z<=std::min(nz-1,z+1);Z++)for(int Y=std::max(0,y-1);Y<=std::min(ny-1,y+1);Y++)for(int X=std::max(0,x-1);X<=std::min(nx-1,x+1);X++){int a=(z*ny+y)*nx+x,b=(Z*ny+Y)*nx+X;if(a<b){int lm=m;if(m==4){auto panel=[](int Y,int Z){return Y<8&&Z>=13&&Z<32;};lm=panel(y,z)!=panel(Y,Z)?4:7;}link(off+a,off+b,lm);}}
+ return off;};
+ // Material slots also distinguish physically visible components.
+ const float colors[8][3]={{.26f,.78f,.70f},{1,.72f,.25f},{.32f,.40f,.50f},{.27f,.63f,.85f},
+     {.64f,.44f,.37f},{.72f,.77f,.82f},{.92f,.43f,.17f},{.52f,.47f,.44f}};
+ const char* names[]={"Tension banks","Downstream stock","Pinned frame","Linked ram","Frangible target seam","Draw latch","Latch fuses","Curtain structure"};
+ for(int i=0;i<8;++i){std::copy_n(colors[i],3,s.mat[i].color);s.matName[i]=names[i];}
+ // Suspended elastic banks are native long-stroke tension links to fixed side anchor posts.
+ const int ny=8,nz=21,nx=3; auto car=block(nx,ny,nz,-.53f,.03f,-.44f,3,0,2);
+ for(int z=0;z<nz;z++)for(int y=0;y<ny;y++){auto end=car+(z*ny+y)*nx; auto lug=add(-.66f,.03f+y*p,-.44f+z*p,5,heldBy(0));link(lug,end,6);}
+ for(int z:{0,1,2,18,19,20})for(int y=0;y<ny;y++){auto end=car+(z*ny+y)*nx+2;auto anchor=add(.66f,.03f+y*p,-.44f+z*p,2,kFlagPinned);link(end,anchor,0);}
+ block(5,5,11,.10f,.029f,-.22f,1,0,1);
+ block(2,24,45,-.32f,.029f,-.968f,4,0,3,true);
+ // Pinned frame and wide retaining wall, supports a truly falling target curtain.
+ for(int z=0;z<45;z++)for(int y=0;y<3;y++)add(-.32f,1.09f+y*p,-.968f+z*p,2,kFlagPinned);
+ for(int x=0;x<55;x++)for(int z:{0,1,43,44})add(-1.8f+x*p,.03f,-.968f+z*p,2,kFlagPinned);
+ for(int z=0;z<45;z++)for(int y=0;y<10;y++)add(1.65f,.029f+y*p,-.968f+z*p,2,kFlagPinned);
+ s.groupStart={0};for(const auto& g:gs)if(!g.empty()){s.links.insert(s.links.end(),g.begin(),g.end());s.groupStart.push_back(uint32_t(s.links.size()));}
+ return s;
+}
+
+}
 RigRecipe builtInRecipe(Chamber kind){
     RigRecipe q;q.kind=kind;
+    if(kind==Chamber::Rebound){
+        q.name="Rebound Breach Hall"; q.boxMin={-2.f,0,-1.1f};q.boxMax={2.2f,1.6f,1.1f};
+        q.drawStart={-.66f,.20f,0};q.drawTravel={-.75f,0,0};
+        q.cargoShape={5,5,11};q.goalMin={.35f,.005f,-.75f};q.goalMax={1.65f,.48f,.75f};
+        return q;
+    }
     if(kind==Chamber::Bridge){
         q.name="Fracture Bridge"; q.drawStart={.478f,1.10f,0};q.drawTravel={.58f,-.12f,0};q.sag=.025f;q.crown=0;
         q.cargoOrigin={-.204f,1.145f,0};q.weaveBreak=.92f;q.frameRows=23;
@@ -100,6 +139,7 @@ RigRecipe loadRecipe(const std::filesystem::path& file){
     validate(q);return q;
 }
 Scene buildRigScene(const RigRecipe& q){
+    if(q.kind==Chamber::Rebound) return buildRebound();
     validate(q);
     const bool bridge=q.kind==Chamber::Bridge,transfer=q.kind==Chamber::Transfer;
     const Vec3 end=q.drawStart;
@@ -196,7 +236,7 @@ void SlingPress::reset() {
 void SlingPress::drawBy(float delta) { setDraw(desired_+delta); }
 void SlingPress::setDraw(float value) {
     if (frame_.result!=Result::Ready && frame_.result!=Result::Drawing) return;
-    desired_=chamber_==Chamber::Transfer?std::clamp(value,0.f,1.f):std::clamp(value,-.20f,1.55f);
+    desired_=(chamber_==Chamber::Transfer||chamber_==Chamber::Rebound)?std::clamp(value,0.f,1.f):std::clamp(value,-.20f,1.55f);
     frame_.result=Result::Drawing;
 }
 std::vector<uint32_t> SlingPress::brokenMask() {
@@ -205,7 +245,7 @@ std::vector<uint32_t> SlingPress::brokenMask() {
 }
 Vec3 SlingPress::drawPose(float value) const {
     const auto p=recipe_.drawStart,d=recipe_.drawTravel;
-    if(chamber_==Chamber::Bridge||chamber_==Chamber::Transfer)return {p.x+d.x*value,p.y+d.y*value,p.z+d.z*value};
+    if(chamber_==Chamber::Bridge||chamber_==Chamber::Transfer||chamber_==Chamber::Rebound)return {p.x+d.x*value,p.y+d.y*value,p.z+d.z*value};
     const float stroke=std::min(value/recipe_.slingStroke,1.f);
     return {p.x+d.x*stroke+recipe_.overdrawExtra*std::max(value-recipe_.overdrawStart,0.f),p.y+d.y*stroke,p.z+d.z*stroke};
 }
@@ -217,7 +257,10 @@ uint32_t SlingPress::seamLinks() const {
     uint32_t n=0; for(const auto& l:scene_.links) n+=l.material==seam; return n;
 }
 void SlingPress::release() {
-    if(frame_.result==Result::Ready || frame_.result==Result::Drawing) frame_.result=Result::Released;
+    if(frame_.result==Result::Ready || frame_.result==Result::Drawing) {
+        if(chamber_==Chamber::Rebound)desired_=draw_; // the external actuator stops injecting work
+        frame_.result=Result::Released;
+    }
 }
 bool SlingPress::reopen() {
     // Transfer's attempt lock is purely a grip lock, not a physical release.
@@ -227,7 +270,66 @@ bool SlingPress::reopen() {
     held_=flight_=0;frame_.settleTicks=0;
     return true;
 }
+void SlingPress::advanceRebound() {
+    // Identical native solver; no injected launch impulse, particle teleport or animation.
+    // The actuator pulls a left-hand pinned lug. Release freezes that pose and weakens ONLY
+    // the sacrificial fuse-link class 6. Native tension snaps those links; stored
+    // extension in the two banks of material-0 springs does the work.
+    draw_+=std::clamp(desired_-draw_,-1.f/90,1.f/90);
+    SimParams p;p.boxMin=scene_.boxMin;p.boxMax=scene_.boxMax;p.dt=1.f/(60*scene_.substeps);
+    p.sleeping=false;p.reproducible=true;p.airDrag=.02f;p.wallFriction=.025f;
+    p.gripCount=1;p.grips[0]=scene_.grips[0];p.grips[0].center=drawPose(draw_);
+    std::copy_n(scene_.mat,kMaxMaterials,p.mat);
+    if(frame_.result==Result::Released){p.mat[6].linkBreak=.0001f;++flight_;}
+    sim_.step(p,scene_.substeps);sim_.snapshot(particles_);
+    const auto bits=brokenMask();
+    frame_.broken=frame_.latchBroken=frame_.targetBroken=0;
+    frame_.ramX=frame_.springExtension=frame_.speed=0;frame_.cargo={};frame_.inside=frame_.originalFound=0;
+    unsigned ramCount=0,springCount=0,latchCount=0,targetCount=0;
+    std::vector<const ParticleSample*> byId(scene_.pos.size(),nullptr);
+    for(const auto& a:particles_){
+        if(a.id>0&&a.id<=byId.size())byId[a.id-1]=&a;
+        const float speed=std::hypot(a.velocity.x,a.velocity.y,a.velocity.z);
+        if(a.source==2){frame_.ramX+=a.position.x;++ramCount;frame_.peakRamSpeed=std::max(frame_.peakRamSpeed,speed);}
+        if(a.source==1&&a.material==1){
+            ++frame_.originalFound;frame_.speed=std::max(frame_.speed,speed);
+            frame_.peakCargoSpeed=std::max(frame_.peakCargoSpeed,speed);
+            const auto x=a.position;
+            frame_.inside+=inside(x,recipe_.goalMin,recipe_.goalMax);
+            frame_.cargo.x+=x.x/cargoCount_;frame_.cargo.y+=x.y/cargoCount_;frame_.cargo.z+=x.z/cargoCount_;
+        }
+    }
+    if(ramCount)frame_.ramX/=ramCount;
+    for(size_t i=0;i<scene_.links.size();++i){
+        const auto& l=scene_.links[i];const bool snapped=(bits[i/32]&(1u<<(i%32)))!=0;
+        frame_.broken+=snapped;
+        if(l.material==6){++latchCount;frame_.latchBroken+=snapped;}
+        if(l.material==4){++targetCount;frame_.targetBroken+=snapped;}
+        if(l.material==0&&!snapped&&byId[l.a]&&byId[l.b]){
+            const auto a=byId[l.a]->position,b=byId[l.b]->position;
+            frame_.springExtension+=std::max(0.f,std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)-l.rest);++springCount;
+        }
+    }
+    if(springCount)frame_.springExtension/=springCount;
+    // Exact target seam plus all original downstream stock actually resting in
+    // the receiving area. Fuse and target breaks are intentional rather than
+    // collateral. No victory on release alone or transient pass-through.
+    const bool collateral=frame_.broken!=frame_.latchBroken+frame_.targetBroken;
+    frame_.restQualified=!collateral&&frame_.latchBroken==latchCount&&frame_.targetBroken==targetCount&&
+        frame_.originalFound==cargoCount_&&frame_.inside==cargoCount_&&frame_.speed<.18f;
+    if(collateral){frame_.result=Result::Torn;held_=0;}
+    else if(frame_.result==Result::Released){
+        held_=frame_.restQualified?held_+1:0;
+        if(held_>=requiredSettledTicks)frame_.result=Result::Seated;
+        else if(flight_>480)frame_.result=Result::Missed;
+    }
+    frame_.settleTicks=uint32_t(held_);
+}
 void SlingPress::advance() {
+    if(chamber_==Chamber::Rebound){
+        if(frame_.result!=Result::Seated&&frame_.result!=Result::Torn&&frame_.result!=Result::Missed)advanceRebound();
+        return;
+    }
     if(frame_.result==Result::Seated||frame_.result==Result::Missed||frame_.result==Result::Torn) return;
     draw_+=std::clamp(desired_-draw_,-.014f,.014f);
     lift_+=std::clamp(desiredLift_-lift_,-.014f,.014f);
