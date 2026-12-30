@@ -25,6 +25,7 @@ public:
     void drawBy(float delta);
     void setDraw(float value);
     void release();
+    bool reopen();
     void setLift(float value);
     float lift() const {return lift_;}
     float liftTarget() const {return desiredLift_;}

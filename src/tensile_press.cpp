@@ -129,6 +129,14 @@ uint32_t SlingPress::seamLinks() const {
 void SlingPress::release() {
     if(frame_.result==Result::Ready || frame_.result==Result::Drawing) frame_.result=Result::Released;
 }
+bool SlingPress::reopen() {
+    // Transfer's attempt lock is purely a grip lock, not a physical release.
+    // Resume the exact same intact solver state; no reset or repaired links.
+    if(chamber_!=Chamber::Transfer || frame_.result!=Result::Missed || frame_.broken!=0) return false;
+    frame_.result=Result::Drawing;
+    held_=flight_=0;
+    return true;
+}
 void SlingPress::advance() {
     if(frame_.result==Result::Seated||frame_.result==Result::Missed||frame_.result==Result::Torn) return;
     draw_+=std::clamp(desired_-draw_,-.014f,.014f);
