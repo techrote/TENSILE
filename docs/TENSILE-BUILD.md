@@ -21,7 +21,7 @@ The existing target is `sand-sim`; normal stock output is `build/turing/bin/sand
 For changes near the solver, use focused inherited checks such as `fracture`, `cohesion`, `colliders` and `stability`, then confirm the authored stretch/release behavior with actual game frames. Record a matched reference run, exact command, GPU and particle counts for important performance changes. No build, performance or gameplay verification was attempted for the documentation-only seed.
 ## Standalone Windows game prototype
 
-`tensile-play.exe` is a separate game executable; `sand-sim.exe` still opens the original editor. Launch the game, drag the near teal draw-bar handle down (or use Up/Down) to around 100% and let the cargo roll up to the rib, then press Space to lift the physical red rib. Watch the ochre cargo roll out of the sling and settle in the green catcher. Press R for a fresh retry. It is possible to open the gate too early without enough draw or to tear the weave by overpulling. The game holds the kinematic draw bar when you let go of the mouse; Space releases the cargo, not the bar.
+`tensile-play.exe` is a separate game executable; `sand-sim.exe` still opens the original editor. Launch the game, drag the ring on the teal draw bar down (or hold W/S or Up/Down; Shift slows the adjustment) to around 100% and let the cargo roll up to the rib, then press Space to lift the physical red rib. Watch the ochre cargo roll out of the sling and settle in the green catcher. Press R for a fresh retry. It is possible to open the gate too early without enough draw or to tear the weave by overpulling. The game holds the kinematic draw bar when you let go of the mouse; Space releases the cargo, not the bar.
 
 To build the prototype and its headless witness without Vulkan, use the x64 Visual Studio Developer PowerShell and a CUDA Toolkit in PATH:
 
@@ -32,4 +32,18 @@ ctest --test-dir build/press --output-on-failure
 .\build\press\tensile-play.exe
 ```
 
-If CUDA is in a custom location, also give CMake `-DCUDAToolkit_ROOT=<toolkit>`. This minimal build was compiled with MSVC 19.44 and CUDA 12.8.93. The Win32 preview draws the actual tracked CUDA particle snapshot with a fixed 3/4 view; it is not the Granularity Vulkan editor, does not modify it, and is not an AMD or renderer qualification. With the full upstream prerequisites the standard build also produces the separate `tensile-play` target.
+If CUDA is in a custom location, also give CMake `-DCUDAToolkit_ROOT=<toolkit>`. This minimal build was compiled with MSVC 19.44 and CUDA 12.8.93. The Win32 preview draws the actual tracked CUDA particle snapshot with reverse/oblique/side views; it is not the Granularity Vulkan editor, does not modify it, and is not an AMD or renderer qualification. With the full upstream prerequisites the standard build also produces the separate `tensile-play` target.
+
+### Control and visual witness
+
+The cursor selects the projected centre of the actual draw-bar grains; the ghost indicates the demanded grip, while the white meter mark records the solved stroke. Green is the tested 95-107% stroke band; red is the overdraw zone, not a guarantee that every link remains intact. Warm strands represent high geometric stretch relative to their material's tear limit. The overlay omits links whose actual GPU break bit is set; the HUD gives the solver broken count. Press C to cycle reverse, oblique and side views, T to toggle the stress colouring, P to pause/resume, and R to retry. Losing focus pauses and cancels held/drag input; deliberate resumption is required.
+
+Use the real game's headless action-and-render mode (no foreground desktop required):
+
+```powershell
+ctest --test-dir build/press -R native-sling-view --output-on-failure
+# Or choose the frame output directory explicitly:
+Start-Process .\build\press\tensile-play.exe -ArgumentList '--witness','proof-frames' -Wait -PassThru
+```
+
+The witness creates nine BMP images with the very same renderer as the interactive window. It exercises projected handle hit/miss, absolute mouse travel, held/fine keyboard rates, camera changes, physical seating and tear, retry, pause/focus-loss and actual broken-link mask consistency. It calls the same input action handler as the window but doesn't inject OS pointer events, create a visible window or simulate a human's playthrough.

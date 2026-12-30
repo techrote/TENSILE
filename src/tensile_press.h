@@ -20,10 +20,13 @@ public:
     SlingPress();
     void reset();
     void drawBy(float delta);
+    void setDraw(float value);
     void release();
     void advance();
     const Frame& frame() const { return frame_; }
     float draw() const { return draw_; }
+    float target() const { return desired_; }
+    std::vector<uint32_t> brokenMask();
     const auto& particles() const { return particles_; }
     const Scene& scene() const { return scene_; }
     SimStats stats() { return sim_.stats(); }

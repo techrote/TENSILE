@@ -86,10 +86,15 @@ void SlingPress::reset() {
     frame_={}; draw_=desired_=open_=0; held_=flight_=0;
     sim_.snapshot(particles_);
 }
-void SlingPress::drawBy(float delta) {
+void SlingPress::drawBy(float delta) { setDraw(desired_+delta); }
+void SlingPress::setDraw(float value) {
     if (frame_.result!=Result::Ready && frame_.result!=Result::Drawing) return;
-    desired_=std::clamp(desired_+delta,-.20f,1.55f);
+    desired_=std::clamp(value,-.20f,1.55f);
     frame_.result=Result::Drawing;
+}
+std::vector<uint32_t> SlingPress::brokenMask() {
+    std::vector<uint32_t> result((scene_.links.size()+31)/32);
+    sim_.stageBroken(result.data()); sim_.finish(); return result;
 }
 void SlingPress::release() {
     if(frame_.result==Result::Ready || frame_.result==Result::Drawing) frame_.result=Result::Released;
