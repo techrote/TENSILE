@@ -22,3 +22,6 @@ set_tests_properties(native-sling-view PROPERTIES LABELS GPU)
 
 add_test(NAME native-twin-grip-transfer COMMAND tensile-witness --transfer-only)
 set_tests_properties(native-twin-grip-transfer PROPERTIES LABELS GPU)
+
+add_test(NAME native-authored-recipe COMMAND tensile-play --recipe-witness "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tensile/dual-net.tensile" "${CMAKE_CURRENT_BINARY_DIR}/authored-recipe-witness")
+set_tests_properties(native-authored-recipe PROPERTIES LABELS GPU)

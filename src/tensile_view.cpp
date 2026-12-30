@@ -24,13 +24,13 @@ constexpr COLORREF bg=RGB(16,21,26), muted=RGB(164,180,184), pale=RGB(227,231,22
 enum class UiAction { Primary, Pause, View, Cutaway, Strain, Retry };
 struct Layout {
     int hudTop;
-    std::array<RECT,3> tabs;
+    std::array<RECT,4> tabs;
     std::array<RECT,6> buttons;
 };
 Layout layout(int w,int h) {
     Layout l{};l.hudTop=std::max(200,h-184);
-    const int tabWidth=std::min(154,(w-52)/3);
-    for(int i=0;i<3;i++) l.tabs[i]={18+i*(tabWidth+8),35,18+i*(tabWidth+8)+tabWidth,64};
+    const int tabWidth=std::min(154,(w-60)/4);
+    for(int i=0;i<4;i++) l.tabs[i]={18+i*(tabWidth+8),35,18+i*(tabWidth+8)+tabWidth,64};
     const int top=h-42,bottom=h-10,gap=6,primary=std::max(135,w/5);
     l.buttons[0]={18,top,18+primary,bottom};
     const int start=18+primary+gap,rest=w-18-start-4*gap;
@@ -40,6 +40,8 @@ Layout layout(int w,int h) {
 bool contains(RECT r,int x,int y) {return x>=r.left&&x<r.right&&y>=r.top&&y<r.bottom;}
 struct View {
     std::unique_ptr<tensile::SlingPress> game;
+    tensile::RigRecipe authored=tensile::workshopRecipe();
+    int selectedTab=0;
     bool dragging=false, paused=false, up=false, down=false, liftUp=false, liftDown=false, lowerUp=false, lowerDown=false, fine=false, showStrain=true, cutaway=true;
     int originX=0, originY=0, camera=2;
     float originTarget=0, dragScale=1, scale=1, zoom=1;
@@ -52,9 +54,10 @@ struct View {
     float target() const {return transfer()&&liftSelected?game->liftTarget():game->target();}
     void setTarget(float value) {if(transfer()&&liftSelected)game->setLift(value);else game->setDraw(value); }
     bool bridge() const {return game->chamber()==Chamber::Bridge;}
-    void select(Chamber chamber) {
-        stopInput();game.reset();game=std::make_unique<tensile::SlingPress>(chamber);
-        paused=false;carry=0;camera=2;liftSelected=false;zoom=1;handleVisible=liftVisible=false;
+    void selectTab(int tab) {
+        stopInput();game.reset();
+        game=tab==3?std::make_unique<tensile::SlingPress>(authored):std::make_unique<tensile::SlingPress>(Chamber(tab));
+        selectedTab=tab;paused=false;carry=0;camera=2;liftSelected=false;zoom=1;handleVisible=liftVisible=false;
     }
     bool canDraw() const {return game->frame().result==Result::Ready||game->frame().result==Result::Drawing;}
     void stopInput() { dragging=false; up=down=liftUp=liftDown=lowerUp=lowerDown=fine=false; }
@@ -82,8 +85,8 @@ struct View {
     }
     bool clickUi(int x,int y,int w,int h) {
         const auto l=layout(w,h);
-        for(int i=0;i<3;i++) if(contains(l.tabs[i],x,y)) {
-            if(game->chamber()!=Chamber(i)) select(Chamber(i));
+        for(int i=0;i<4;i++) if(contains(l.tabs[i],x,y)) {
+            if(selectedTab!=i) selectTab(i);
             return true;
         }
         for(int i=0;i<int(l.buttons.size());i++) if(contains(l.buttons[i],x,y)) {
@@ -110,7 +113,7 @@ struct View {
         const int pick=hitGrip(x,y);
         if(pick<0) return false;
         stopInput();liftSelected=pick==1;
-        dragging=true;originX=x;originY=y;originTarget=target();dragScale=(transfer()?(liftSelected?.43f:.53f):bridge()?.58f:.59f)*scale;return true;
+        dragging=true;originX=x;originY=y;originTarget=target();const auto& q=game->recipe();dragScale=std::abs(transfer()&&liftSelected?q.liftTravel.y:bridge()?q.drawTravel.x:q.drawTravel.y)*scale;return true;
     }
     void moveDrag(int x,int y) {
         if(dragging && !paused) setTarget(originTarget+(bridge()?x-originX:transfer()&&liftSelected?originY-y:y-originY)/std::max(1.f,dragScale));
@@ -125,9 +128,10 @@ struct View {
         if(transfer()&&k=='E') {lowerDown=press;return;}
         if(k==VK_SHIFT) {fine=press;return;}
         if(!press||repeat) return;
-        if(k=='1'||k==VK_F1) {select(Chamber::Sling);return;}
-        if(k=='2'||k==VK_F2) {select(Chamber::Bridge);return;}
-        if(k=='3'||k==VK_F3) {select(Chamber::Transfer);return;}
+        if(k=='1'||k==VK_F1) {selectTab(0);return;}
+        if(k=='2'||k==VK_F2) {selectTab(1);return;}
+        if(k=='3'||k==VK_F3) {selectTab(2);return;}
+        if(k=='4'||k==VK_F4) {selectTab(3);return;}
         if(k==VK_TAB&&transfer()) {stopInput();liftSelected=!liftSelected;return;}
         if(k=='R') {stopInput();game->reset();paused=false;carry=0;}
         if(k=='P'||k==VK_ESCAPE) {paused=!paused;stopInput();carry=0;}
@@ -157,10 +161,14 @@ struct View {
         solid({0,0,w,h},bg);
         const auto l=layout(w,h);const int hudTop=l.hudTop;
         float skew=camera==1?0.f:camera==2?-.62f:.50f, tilt=camera==1?0.f:.24f;
-        scale=std::max(1.f,std::min((w-80)/3.2f,(hudTop-116)/1.76f)*zoom);
+        const auto& recipe=game->recipe();
+        const float xExtent=recipe.boxMax.x-recipe.boxMin.x,zExtent=recipe.boxMax.z-recipe.boxMin.z,yExtent=recipe.boxMax.y-recipe.boxMin.y;
+        const float centerX=selectedTab==3?(recipe.boxMax.x+recipe.boxMin.x)*.5f:0.f;
+        const float centerZ=selectedTab==3?(recipe.boxMax.z+recipe.boxMin.z)*.5f:0.f;
+        scale=std::max(1.f,std::min((w-80)/(selectedTab==3?xExtent+std::abs(skew)*zExtent+.15f:3.2f),(hudTop-116)/(selectedTab==3?yExtent+std::abs(tilt)*zExtent+.06f:1.76f))*zoom);
         const float cy=hudTop-24+(zoom-1.f)*scale*.65f;
         auto project=[&](Vec3 p)->POINT {
-            return {LONG(w*.45f+scale*(p.x+skew*p.z)),LONG(cy-scale*(p.y-tilt*p.z))};
+            return {LONG(w*(selectedTab==3?.5f:.45f)+scale*(p.x-centerX+skew*(p.z-centerZ))),LONG(cy-scale*(p.y-recipe.boxMin.y-tilt*(p.z-centerZ)))};
         };
         auto line=[&](POINT a,POINT b,COLORREF c,int thickness=1) {
             HPEN pen=CreatePen(PS_SOLID,thickness,c);
@@ -178,16 +186,19 @@ struct View {
         SetBkMode(buf,TRANSPARENT);
         HFONT font=CreateFontW(-16,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
         auto normalFont=SelectObject(buf,font);
+        const float minX=selectedTab==3?recipe.boxMin.x:-1.04f,maxX=selectedTab==3?recipe.boxMax.x:1.43f,minZ=recipe.boxMin.z,maxZ=recipe.boxMax.z,ground=recipe.boxMin.y;
+        const Vec3 topRight{selectedTab==3?recipe.boxMax.x-.2f:1.18f,selectedTab==3?recipe.boxMax.y-.25f:1.42f,minZ+.20f};
+        const Vec3 topLeft{selectedTab==3?recipe.boxMin.x+.2f:-.85f,topRight.y,topRight.z};
         for(int i=0;i<=12;i++) {
-            const float x=-1.04f+i*.20f;
-            line(project({x,0,-.55f}),project({x,0,.55f}),RGB(38,49,56));
+            const float x=minX+i*(maxX-minX)/12;
+            line(project({x,ground,minZ}),project({x,ground,maxZ}),RGB(38,49,56));
         }
         for(int i=0;i<=10;i++) {
-            float z=-.55f+i*.11f;
-            line(project({-1.04f,0,z}),project({1.43f,0,z}),RGB(38,49,56));
+            float z=minZ+i*(maxZ-minZ)/10;
+            line(project({minX,ground,z}),project({maxX,ground,z}),RGB(38,49,56));
         }
-        line(project({1.18f,0,-.35f}),project({1.18f,1.42f,-.35f}),RGB(67,77,89),7);
-        line(project({1.18f,1.42f,-.35f}),project({-.85f,1.42f,-.35f}),RGB(67,77,89),7);
+        line(project({topRight.x,ground,topRight.z}),project(topRight),RGB(67,77,89),7);
+        line(project(topRight),project(topLeft),RGB(67,77,89),7);
         const auto& particles=game->particles();const auto& scene=game->scene();
         std::vector<const ParticleSample*> byId(scene.pos.size(),nullptr), ordered;
         ordered.reserve(particles.size());
@@ -208,13 +219,13 @@ struct View {
         const auto broken=game->brokenMask();
         float peak=0;
         for(size_t i=0;i<scene.links.size();++i) {
-            const auto& l=scene.links[i]; if((l.material!=0&&l.material!=6) || (broken[i/32]&(1u<<(i%32)))) continue;
+            const auto& l=scene.links[i]; if((l.material!=0&&l.material!=6&&l.material!=7) || (broken[i/32]&(1u<<(i%32)))) continue;
             if(!byId[l.a]||!byId[l.b]) continue;
             Vec3 a=byId[l.a]->position,b=byId[l.b]->position;
             float tension=std::max(0.f,(std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)/l.rest-1.f)/scene.mat[l.material].linkBreak);
             peak=std::max(tension,peak);
             if(l.rest>.056f) continue; // show only nearest warp/weft, not redundant support links
-            COLORREF c=l.material==6?RGB(222,121,50):RGB(54,128,134);
+            COLORREF c=l.material==6?RGB(222,121,50):l.material==7?RGB(94,155,116):RGB(54,128,134);
             if(showStrain) c=tension>.72f?RGB(244,106,52):tension>.38f?RGB(216,183,76):c;
             line(project(a),project(b),c,l.material==6?3:2);
         }
@@ -225,20 +236,20 @@ struct View {
         }
         auto normalPen=SelectObject(buf,GetStockObject(NULL_PEN));
         auto normalBrush=GetCurrentObject(buf,OBJ_BRUSH);
-        const float rimZ=bridge()?.352f:.308f;
-        const float nearZ=camera==2?-rimZ:rimZ;
-        const float catchLeft=bridge()?-.76f:.47f, catchRight=bridge()?.868f:1.174f;
-        const float catchHeight=bridge()?.423f:.379f;
+        const float rimZ=recipe.catcherHalfRows*.044f,catchZ=recipe.catcherZ;
+        const float nearZ=catchZ+(camera==2?-rimZ:rimZ);
+        const float catchLeft=recipe.catcherX,catchRight=recipe.catcherX+(recipe.catcherColumns-1)*.044f;
+        const float catchHeight=recipe.catcherY+(recipe.catcherWallRows-1)*.044f;
         auto isCatchCargo=[&](const ParticleSample* p){
-            return p->material==1&&p->position.x>catchLeft&&p->position.x<catchRight&&p->position.y<catchHeight&&std::abs(p->position.z)<rimZ;
+            return p->material==1&&p->position.x>catchLeft&&p->position.x<catchRight&&p->position.y<catchHeight&&std::abs(p->position.z-catchZ)<rimZ;
         };
         // The inspection cutaway renders the original solver particles, not a proxy payload.
         // The front wall remains physical; its outline is drawn below.
         auto particle=[&](const ParticleSample* p) {
             // View-only cutaway of the near catcher face. Native contacts stay intact.
-            if(cutaway&&p->material==3&&p->position.y>.145f&&std::abs(p->position.z-nearZ)<.015f) return;
+            if(cutaway&&p->material==3&&p->position.y>recipe.catcherY+.03f&&std::abs(p->position.z-nearZ)<.015f) return;
             auto q=project(p->position); int radius=std::max(2,int(scale*p->radius+(p->material==1?1.3f:.4f)));
-            if(p->material==0) radius=std::max(2,radius/2);
+            if(p->material==0||p->material==7) radius=std::max(2,radius/2);
             SelectObject(buf,brushes[p->material]);Ellipse(buf,q.x-radius,q.y-radius,q.x+radius+1,q.y+radius+1);
         };
         for(const auto* p:ordered) if(!cutaway||!isCatchCargo(p)) particle(p);
@@ -247,8 +258,8 @@ struct View {
         for(auto b:brushes) if(b) DeleteObject(b);
         if(cutaway) {
             line(project({catchLeft,catchHeight,nearZ}),project({catchRight,catchHeight,nearZ}),RGB(76,124,96),1);
-            line(project({catchLeft,.115f,nearZ}),project({catchLeft,catchHeight,nearZ}),RGB(76,124,96),1);
-            line(project({catchRight,.115f,nearZ}),project({catchRight,catchHeight,nearZ}),RGB(76,124,96),1);
+            line(project({catchLeft,recipe.catcherY,nearZ}),project({catchLeft,catchHeight,nearZ}),RGB(76,124,96),1);
+            line(project({catchRight,recipe.catcherY,nearZ}),project({catchRight,catchHeight,nearZ}),RGB(76,124,96),1);
         }
         if(bridge()) {
             // Draw actual intact visible weak links on top of the lattice to locate the seam.
@@ -258,7 +269,7 @@ struct View {
                 line(project(byId[l.a]->position),project(byId[l.b]->position),RGB(241,141,57),3);
             }
         }
-        line(project({1.18f,1.42f,-.35f}),handle,RGB(132,128,102));
+        line(project(topRight),handle,RGB(132,128,102));
         auto cueArrow=[&](POINT p,int dx,int dy,const wchar_t* name,COLORREF colour) {
             const int r=gripRadius();
             POINT a{p.x+dx*(r+6),p.y+dy*(r+6)},b{p.x+dx*(r+28),p.y+dy*(r+28)};
@@ -275,7 +286,7 @@ struct View {
             if(!paused&&!dragging) cueArrow(handle,bridge()?1:0,bridge()?0:1,bridge()?L"PULL":transfer()?L"LOWER":L"DRAW",teal);
         }
         if(transfer()) {
-            line(project({-.86f,1.42f,-.35f}),liftHandle,RGB(132,128,102),2);
+            line(project(topLeft),liftHandle,RGB(132,128,102),2);
             if(canDraw()&&liftVisible){ring(liftHandle,gripRadius(),hovered==1?pale:amber);
                 POINT ghost=project(game->liftPose(game->liftTarget()));
                 if(std::abs(game->lift()-game->liftTarget())>.025f){line(liftHandle,ghost,amber);ring(ghost,8,amber);}
@@ -311,10 +322,11 @@ struct View {
             DrawTextW(buf,text,-1,&r,DT_SINGLELINE|DT_CENTER|DT_VCENTER|DT_NOPREFIX);
         };
         solid({0,0,w,98},RGB(22,30,35));
-        label(18,9,transfer()?L"TENSILE  /  TWIN-GRIP TRANSFER":bridge()?L"TENSILE  /  FRACTURE BRIDGE":L"TENSILE  /  THE SLING PRESS",pale);
+        const std::wstring title(recipe.name.begin(),recipe.name.end());
+        label(18,9,L"TENSILE  /  "+title,pale);
         if(w>=640) label(w-210,10,std::wstring(camera==1?L"SIDE":camera==2?L"REVERSE":L"OBLIQUE")+L"  /  "+std::to_wstring(int(zoom*100))+L"%",muted);
-        static constexpr const wchar_t* tabNames[]={L"1  Sling",L"2  Bridge",L"3  Transfer"};
-        for(int i=0;i<3;i++) button(l.tabs[i],tabNames[i],true,game->chamber()==Chamber(i));
+        static constexpr const wchar_t* tabNames[]={L"1  Sling",L"2  Bridge",L"3  Transfer",L"4  Authored"};
+        for(int i=0;i<4;i++) button(l.tabs[i],tabNames[i],true,selectedTab==i);
         label(18,75,transfer()?L"Drag the rings; A/D lift, E/Q lower. Tab selects W/S. Shift fine."
                     :bridge()?L"Drag teal ring right; W/S or arrows. Orange links form the seam. Shift fine."
                                :L"Drag teal ring down; W/S or arrows. Shift fine. Wheel zoom.",muted);
@@ -323,16 +335,17 @@ struct View {
         label(18,hudTop+25,paused?L"State retained; movement input cleared.":advice,muted);
         // Occupancy is not a success claim. The exact existing native acceptance
         // predicate and consecutive tick count remain authoritative.
-        label(18,hudTop+46,L"IN CATCHER "+std::to_wstring(f.inside)+L"/27  |  original "+std::to_wstring(f.originalFound)+L"/27  |  "+(bridge()?L"seam "+std::to_wstring(f.seamBroken)+L"/"+std::to_wstring(game->seamLinks()):L"broken "+std::to_wstring(f.broken))+L"  |  strain "+std::to_wstring(int(peak*100))+L"%",pale);
+        const auto cargoCount=std::to_wstring(game->cargoCount());
+        label(18,hudTop+46,L"IN CATCHER "+std::to_wstring(f.inside)+L"/"+cargoCount+L"  |  original "+std::to_wstring(f.originalFound)+L"/"+cargoCount+L"  |  "+(bridge()?L"seam "+std::to_wstring(f.seamBroken)+L"/"+std::to_wstring(game->seamLinks()):L"broken "+std::to_wstring(f.broken))+L"  |  strain "+std::to_wstring(int(peak*100))+L"%",pale);
         const int left=18,barW=std::max(72,std::min(260,w/3));
         const auto pos=[&](float x){return left+int(std::clamp((x+(transfer()?0.f:.20f))/(transfer()?1.f:1.75f),0.f,1.f)*barW);};
         auto meter=[&](int y,float actual,float desired,COLORREF colour,const wchar_t* name) {
             solid({left,y,left+barW,y+8},RGB(49,63,70));
             if(transfer()) solid({left,y,pos(actual),y+8},colour);
-            else if(!bridge()) {
+            else if(!bridge()&&selectedTab<3) {
                 solid({pos(.95f),y,pos(1.07f),y+8},RGB(69,137,93));
                 solid({pos(1.16f),y,left+barW,y+8},RGB(103,50,39));
-            } else solid({pos(.40f),y,pos(1.3f),y+8},RGB(91,81,58));
+            } else if(bridge()&&selectedTab<3) solid({pos(.40f),y,pos(1.3f),y+8},RGB(91,81,58));
             line({pos(actual),y-4},{pos(actual),y+12},pale,3);line({pos(desired),y-3},{pos(desired),y+11},colour,1);
             label(left+barW+12,y-6,std::wstring(name)+L" "+std::to_wstring(int(actual*100+.5f))+L"%  / target "+std::to_wstring(int(desired*100+.5f))+L"%",colour);
         };
@@ -516,13 +529,59 @@ int witness(View& v,const std::filesystem::path& out) {
     check(v.cutaway&&v.game->frame().inside==seated.inside&&v.game->frame().broken==seated.broken&&v.game->frame().result==seated.result,"cutaway and camera are view-only");
     return pass?0:1;
 }
+int recipeWitness(View& v,const std::filesystem::path& out) {
+    std::filesystem::create_directories(out);
+    bool pass=true;auto check=[&](bool x,const char* label){std::printf("%s %s\n",x?"PASS":"FAIL",label);pass &=x;};
+    auto show=[&](const char* phase){const auto& f=v.game->frame();std::printf("%s state=%d cargo=%u/%u xyz=(%.3f %.3f %.3f) links=%u depth=%u speed=%.3f gpu_ms=%.3f\n",phase,int(f.result),f.inside,v.game->cargoCount(),f.cargo.x,f.cargo.y,f.cargo.z,f.broken,f.settleTicks,f.speed,v.game->stats().gpuMs);};
+    auto tick=[&](int n){while(n--)v.step();};
+    auto cap=[&](const wchar_t* name){check(v.capture(out/name),"actual authored scene capture");};
+    auto minNet=[&](){float y=1000;for(const auto& p:v.game->particles())if(p.material==7)y=std::min(y,p.position.y);return y;};
+    const auto& q=v.game->recipe();const auto& s=v.game->scene();const uint32_t goal=v.game->cargoCount();
+    std::printf("recipe=%s particles=%zu links=%zu cargo=%u native_second_net=%d substeps=%d\n",q.name.c_str(),s.pos.size(),s.links.size(),goal,q.catchNet,s.substeps);
+    // This particular witness qualifies the authored transfer/catch fixture in the repo.
+    check(q.kind==Chamber::Transfer&&q.catchNet&&goal==64,"file loaded the enlarged dual-net transfer recipe");
+    const auto initial=v.game->particles();
+    unsigned netCount=0;for(const auto& p:initial)if(p.material==7)++netCount;
+    check(netCount==unsigned(q.netX*q.netZ)&&s.links.size()>2285,"actual secondary pinned/linked net and larger physical stock");
+    cap(L"01-authored-initial.bmp");
+    tick(70);const float emptyNetY=minNet();show("settled empty net");
+    v.key('A',true);tick(100);v.key('A',false);tick(160);
+    show("lift-only before lock");
+    v.key(VK_SPACE,true);tick(500);
+    show("lift-only locked");
+    check(v.game->frame().result==Result::Missed&&v.game->frame().inside==0&&v.game->frame().settleTicks==0&&v.game->frame().broken==0,"negative: one actual grip does not deliver cargo");
+    cap(L"02-authored-missed.bmp");
+    v.key('R',true);
+    const auto& reset=v.game->particles();
+    bool exact=reset.size()==initial.size();
+    for(size_t i=0;i<reset.size()&&exact;i++)exact=reset[i].id==initial[i].id&&reset[i].position.x==initial[i].position.x&&reset[i].position.y==initial[i].position.y&&reset[i].position.z==initial[i].position.z;
+    check(exact&&v.game->frame().originalFound==goal&&v.game->frame().broken==0,"reset restores exact authored particle positions/IDs and original stock");
+    tick(70);v.key('A',true);tick(100);v.key('A',false);tick(40);
+    v.key('E',true);tick(100);v.key('E',false);tick(35);cap(L"03-authored-moving.bmp");tick(180);
+    show("two grips pre-lock");cap(L"04-authored-prelock.bmp");
+    v.key(VK_SPACE,true);tick(500);
+    show("two grips locked");
+    std::printf("receiver net min y empty %.4f loaded %.4f\n",emptyNetY,minNet());
+    check(v.game->frame().inside==goal&&v.game->frame().result==Result::Seated&&v.game->frame().broken==0&&v.game->frame().settleTicks==tensile::requiredSettledTicks,"positive: real larger stock rests in authored catch after lock");
+    check(minNet()<emptyNetY-.002f,"receiving net deflects under actual delivered load");
+    check(v.game->stats().badParticles==0,"authored native solver has no numerically bad particles");
+    cap(L"05-authored-finished.bmp");
+    return pass?0:1;
+}
 }
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     int argc=0; LPWSTR* argv=CommandLineToArgvW(GetCommandLineW(),&argc);
     bool testing=argc==3&&std::wstring(argv[1])==L"--witness";
-    std::filesystem::path out=testing?std::filesystem::path(argv[2]):std::filesystem::path();LocalFree(argv);
-    if(testing) setFatalQuiet(true);
-    View v;v.game=std::make_unique<tensile::SlingPress>();
+    bool recipeTesting=argc==4&&std::wstring(argv[1])==L"--recipe-witness";
+    bool recipeLaunch=argc==3&&std::wstring(argv[1])==L"--recipe";
+    std::filesystem::path out=testing?std::filesystem::path(argv[2]):recipeTesting?std::filesystem::path(argv[3]):std::filesystem::path();
+    std::filesystem::path rec=(recipeTesting||recipeLaunch)?std::filesystem::path(argv[2]):std::filesystem::path();
+    LocalFree(argv);
+    if(testing||recipeTesting) setFatalQuiet(true);
+    View v;
+    if(recipeTesting||recipeLaunch)v.authored=tensile::loadRecipe(rec);
+    v.selectTab(recipeTesting||recipeLaunch?3:0);
+    if(recipeTesting) return recipeWitness(v,out);
     if(testing) return witness(v,out);
     WNDCLASSW wc{};wc.hInstance=inst;wc.lpfnWndProc=handle;
     wc.hCursor=LoadCursorW(nullptr,MAKEINTRESOURCEW(32512));wc.lpszClassName=L"TensileSlingPress";
@@ -532,4 +591,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     if(!hwnd) return 2;ShowWindow(hwnd,show);SetTimer(hwnd,1,12,nullptr);
     MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
     return int(msg.wParam);
-} catch(const std::exception& e) {if(wcsstr(GetCommandLineW(),L"--witness"))std::fprintf(stderr,"%s\n",e.what());else MessageBoxA(nullptr,e.what(),"TENSILE startup error",MB_OK|MB_ICONERROR);return 3;}
+} catch(const std::exception& e) {if(wcsstr(GetCommandLineW(),L"--witness")||wcsstr(GetCommandLineW(),L"--recipe-witness"))std::fprintf(stderr,"%s\n",e.what());else MessageBoxA(nullptr,e.what(),"TENSILE startup error",MB_OK|MB_ICONERROR);return 3;}

@@ -1,10 +1,44 @@
 #pragma once
 #include "sim.h"
+#include <filesystem>
+#include <string>
+#include <array>
 
 namespace tensile {
 enum class Chamber { Sling, Bridge, Transfer };
 enum class Result { Ready, Drawing, Released, Seated, Torn, Missed };
 inline constexpr uint32_t requiredSettledTicks=20;
+// Authored geometry, constraints, stock and receiver contracts. Positions are metres;
+// spacing and sphere radius currently use the native legacy lattice.
+struct RigRecipe {
+    std::string name="Sling Press";
+    Chamber kind=Chamber::Sling;
+    Vec3 boxMin{-1.05f,0,-.55f},boxMax{1.45f,1.7f,.55f};
+    int substeps=16,clothX=30,clothZ=13;
+    Vec3 drawStart{.478f,.82f,0},liftStart{-.798f,1.f,0};
+    Vec3 drawTravel{.15f,-.59f,0},liftTravel{.13f,.43f,0};
+    float sag=.24f,crown=.105f,slingStroke=.92f,overdrawStart=1.16f,overdrawExtra=1.40f;
+    int seamColumn=15,frameRows=16;
+    Vec3 cargoOrigin{-.292f,.67f,0}; // z is centre of stock
+    std::array<int,3> cargoShape{3,3,3};
+    float weaveStiffness=6e5f,weaveBreak=.47f,seamBreak=.16f,cargoDensity=.85f;
+    int allowedBreaks=12;
+    float catcherX=.47f,catcherY=.115f,catcherZ=0;
+    int catcherColumns=17,catcherHalfRows=7,catcherWallRows=7;
+    bool catcherLeftWall=false;
+    Vec3 goalMin{.49f,.10f,-.27f},goalMax{1.16f,.31f,.27f};
+    Vec3 ribOrigin{.52f,.34f,0},ribGripStart{.52f,.61f,0};
+    float ribTravel=.73f;
+    // Optional secondary deformable catcher, actually pinned/linked by solver.
+    bool catchNet=false;
+    Vec3 netOrigin{.51f,.42f,0};
+    int netX=14,netZ=13;
+    float netSag=.10f,netStiffness=8e5f,netBreak=.92f;
+};
+RigRecipe builtInRecipe(Chamber kind);
+RigRecipe workshopRecipe();
+RigRecipe loadRecipe(const std::filesystem::path& file);
+Scene buildRigScene(const RigRecipe& recipe);
 struct Frame {
     Vec3 cargo{};
     uint32_t inside=0, originalFound=0, broken=0, seamBroken=0, settleTicks=0;
@@ -13,7 +47,9 @@ struct Frame {
     Result result=Result::Ready;
 };
 class SlingPress {
+    RigRecipe recipe_;
     Chamber chamber_;
+    uint32_t cargoCount_;
     Scene scene_;
     Sim sim_;
     Frame frame_;
@@ -23,6 +59,7 @@ class SlingPress {
     int held_=0, flight_=0;
 public:
     explicit SlingPress(Chamber chamber=Chamber::Sling);
+    explicit SlingPress(const RigRecipe& recipe);
     void reset();
     void drawBy(float delta);
     void setDraw(float value);
@@ -42,6 +79,8 @@ public:
     std::vector<uint32_t> brokenMask();
     const auto& particles() const { return particles_; }
     const Scene& scene() const { return scene_; }
+    const RigRecipe& recipe() const {return recipe_;}
+    uint32_t cargoCount() const {return cargoCount_;}
     SimStats stats() { return sim_.stats(); }
 };
 }
