@@ -9,7 +9,7 @@ tensile-play.exe --recipe examples/tensile/dual-net.tensile
 The portable evaluator can use `tensile-play.exe --recipe dual-net.tensile`. This is an editable *initial native scene*, not a runtime save, arbitrary parts graph or physics editor. Existing 1/2/3 remain independent legacy fixtures.
 
 ## Recipe grammar
-UTF-8 text with ASCII field names; metres and native scalar values. Whitespace separates arguments. Comments begin with #. First two nonblank lines are `tensile 1` and `template sling|bridge|transfer|workshop`. A template supplies defaults; override only what you need. Fields cannot repeat. All unsupported keys, malformed arguments, scene bounds and native capacity violations are rejected instead of ignored. Names use letters/digits/spaces and -_. 
+UTF-8 text with ASCII field names; metres and native scalar values. Whitespace separates arguments. Comments begin with #. First two nonblank lines are `tensile 1` and `template sling|bridge|transfer|workshop|liftworks`. The following general geometry fields apply only to the first four templates; Liftworks has its own stricter fields below. A template supplies defaults; override only what you need. Fields cannot repeat. All unsupported keys, malformed arguments, scene bounds and native capacity violations are rejected instead of ignored. Names use letters/digits/spaces and -_. 
 
 | Field | Values |
 |---|---|
@@ -34,3 +34,43 @@ These fields generate actual particles and links. Grip starts should align with 
 
 ## Qualification
 `tensile-play.exe --recipe-witness examples/tensile/dual-net.tensile output-folder` checks the supplied dual-net sample (not arbitrary recipes) with actual native solver and offscreen renderer. It is also registered as a fourth native CTest. Deliberately change `draw_travel -0.12 -0.66 0` to `draw_travel 0 -0.04 0` in a separate copy; the positive objective is then expected to fail (not a crash). Do not count failed positive expectation as a passing general-purpose recipe test. Invalid syntax exits with a clear diagnostic.
+
+## Liftworks sensor relay (authored v1)
+
+These two editable templates share the same 23,199 native particles / 217,493 linked constraints and both use dense ballast. The lever, shelf, platen and original catcher are retained from E2. Optional real pinned upper retention and below-floor backing improve the slow withdrawal and drop; the built-in E2 remains exactly unchanged at 22,026 particles. Only the high-threshold comparison changes the required payload centroid. In a fresh file copy, edit the actual observation criterion and retracting support parameters; launch it through the normal Authored tab. The other seven tabs retain their built-in recipes.
+
+```
+tensile-play.exe --recipe examples/tensile/liftworks-delayed.tensile
+tensile-play.exe --recipe examples/tensile/liftworks-held.tensile
+```
+
+Lower the lever support with drag or S, let the native load settle, then Space to assess. The sensor only latches after the specified **consecutive assessed ticks**; interrupted physical qualification clears the counter. Shelf actuation happens on subsequent ticks. M in this authored tab flips dense/light ballast using the same editable sensor and shelf recipe, restarting native stock without mutating the saved file. R resets the exact current rig and all sensor/dwell/travel state.
+
+| Liftworks field | Values |
+|---|---|
+| name | display name, ASCII letters/digits/space/-_. |
+| ballast | dense or light (existing real native mass presets) |
+| sensor | all payload Y must exceed (m), payload centroid Y must exceed (m), ballast centroid Y must be below (m), maximum stock speed (m/s), 1–120 consecutive qualifying ticks |
+| shelf | positive horizontal travel up to 1.45 m (native box clearance), 30–240 nominal ticks |
+| platen | x/y/z linked stock counts (5–17 / 2–12 / 5–21), centred on original native shelf |
+| catcher | pinned floor height .20–1.15 m, 1–18 guard rows, left/right guard bitmask (0 none, 1 left, 2 right, 3 both) |
+| retainer | 0/1 optional upper pinned guide, clear of the moving shelf; default 0 |
+| floor_layers | 1-4 total pinned lattice layers, adding support below the unchanged top floor; default 1 |
+
+Missing fields inherit the qualified E2 defaults (2.0, 2.40, 1.15, .18, 1; shelf 1.12, 45). Names, unknown/duplicate fields, inconsistent heights, non-finite values, motion outside the physical fixture, and out-of-range timing are rejected, not silently ignored. Only these fields are accepted for Liftworks. The default stock and physical catcher geometry remain unchanged. Optional construction fields generate actual modified particles/links. The 20-tick final rest criterion remains, but stock census and altitude envelope now follow authored geometry; grains below the pinned floor do not qualify. Sensor trip is not success. A short shelf stroke or unreachable sensor criterion may deliberately make a creation fail. Save an edited text copy and reopen with --recipe; this is the first reusable authored sensor/actuator link, not an in-game arbitrary construction UI, arbitrary electrical circuit graph, runtime-state save, force-calibrated switch or motor.
+
+Source provides a canonical lossless Liftworks text encoder (`encodeLiftworksRecipe`) used by the CPU save/reopen contract. The qualified native physical witness is:
+
+```
+tensile-witness.exe interlock-recipe examples/tensile/liftworks-delayed.tensile examples/tensile/liftworks-held.tensile
+```
+
+Native DevRig validation passed the delayed and high-threshold pair, the same delayed recipe with only the upper guide removed (expected native miss while the shelf physically retracts), and reset. The unretained stock can ride a slowly withdrawing shelf instead of falling; with the guide but no backing, some grains can penetrate the one-layer floor under this toy solver. The supplied positive/negative fixtures include `retainer 1` and `floor_layers 3`; these are real pinned stock, not scripted release, changed success bounds or forced movement. CPU geometry/contracts and canonical save/reopen passed.
+
+`tensile-witness.exe interlock-unretained examples/tensile/liftworks-delayed.tensile` checks the specific no-guide contrast; it returns 0 when actual missed settlement follows real shelf travel. It does not change the source file.
+
+## F1 — editable construction: raised catch
+
+Load `--recipe examples/tensile/liftworks-raised.tensile` using the existing Authored tab. Its 17×6×17 linked stock contains 1,734 real grains, and the .78 m pinned floor has two 14-row guides plus the optional upper retainer and three-layer floor backing (22,653 total particles). Edit `platen` or `catcher` in a copied file, save, and reopen. For example, `catcher .78 14 1` omits 322 actual right-side pinned guide grains; mask 0 omits both sets. The shelf and lever keep their physical identities. M changes only ballast, R restores currently loaded initial construction, and the denominator tracks the authored stock count. No in-game graphical construction editor or arbitrary part graph yet.
+
+`tensile-witness.exe interlock-recipe examples/tensile/liftworks-raised.tensile examples/tensile/liftworks-raised-held.tensile` is the staged native positive/held contrast. The final native positive seated all 1,734 original grains and the same-geometry held variant missed without tripping or dropping; reset checks passed. CPU production scene generation, strict parser, save/reopen and floor-relative goal controls passed. Ordinary foreground play or arbitrary editor construction remain unqualified.

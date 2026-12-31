@@ -45,3 +45,17 @@ set_tests_properties(native-relay-view PROPERTIES LABELS GPU)
 
 add_test(NAME native-liftworks-interlock COMMAND tensile-witness interlock)
 set_tests_properties(native-liftworks-interlock PROPERTIES LABELS GPU)
+
+add_test(NAME native-liftworks-authored COMMAND tensile-witness interlock-recipe
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tensile/liftworks-delayed.tensile"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tensile/liftworks-held.tensile")
+set_tests_properties(native-liftworks-authored PROPERTIES LABELS GPU)
+
+add_test(NAME native-liftworks-construction COMMAND tensile-witness interlock-recipe
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tensile/liftworks-raised.tensile"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tensile/liftworks-raised-held.tensile")
+set_tests_properties(native-liftworks-construction PROPERTIES LABELS GPU)
+
+add_test(NAME native-liftworks-unretained COMMAND tensile-witness interlock-unretained
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tensile/liftworks-delayed.tensile")
+set_tests_properties(native-liftworks-unretained PROPERTIES LABELS GPU)

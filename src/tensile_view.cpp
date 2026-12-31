@@ -64,7 +64,7 @@ struct View {
     void selectTab(int tab) {
         stopInput();game.reset();
         game=tab==7?std::make_unique<tensile::SlingPress>(Chamber::Crane):tab==6?std::make_unique<tensile::SlingPress>(tensile::counterweightRecipe(lightCounterweight,interlock)):tab==3?std::make_unique<tensile::SlingPress>(authored):tab==5?std::make_unique<tensile::SlingPress>(tensile::cascadeRecipe(cascadeMode)):std::make_unique<tensile::SlingPress>(tab==4?Chamber::Rebound:Chamber(tab));
-        selectedTab=tab;paused=false;carry=0;camera=tab>=6?1:2;liftSelected=false;zoom=1;handleVisible=liftVisible=false;
+        selectedTab=tab;paused=false;carry=0;camera=tab>=6||counterweight()?1:2;liftSelected=false;zoom=1;handleVisible=liftVisible=false;
     }
     bool canDraw() const {return game->frame().result==Result::Ready||game->frame().result==Result::Drawing;}
     void stopInput() { dragging=false; up=down=liftUp=liftDown=lowerUp=lowerDown=fine=false; }
@@ -145,6 +145,7 @@ struct View {
         if(k=='6'||k==VK_F6) {selectTab(5);return;}
         if(k=='8'||k==VK_F8) {selectTab(7);return;}
         if(k=='7'||k==VK_F7) {selectTab(6);return;}
+        if(k=='M'&&counterweight()&&selectedTab==3&&authored.interlock){authored.lightCounterweight=!authored.lightCounterweight;selectTab(3);return;}
         if(k=='M'&&counterweight()) {if(lightCounterweight)interlock=!interlock;lightCounterweight=!lightCounterweight;selectTab(6);return;}
         if(k=='M'&&cascade()) {cascadeMode=(cascadeMode+1)%5;selectTab(5);return;}
         if(k==VK_TAB&&twoGrip()) {stopInput();liftSelected=!liftSelected;return;}
@@ -322,7 +323,7 @@ struct View {
             ring(project({0,1.5f,0}),8,pale);loc({-.18f,1.29f,-.55f},L"PIN AXIS",muted);
             loc({-2.30f,.42f,0},L"LOWER STOP",muted);
             line(project({.30f,2.0f,0}),project({2.f,2.0f,0}),RGB(89,117,86),1);loc({2.03f,2.05f,0},L"2m",muted);
-            if(interlock){loc({2.85f,2.54f,0},L"LINKED PLATEN",amber);loc({2.8f,.44f,0},L"BOTTOM STOP",muted);loc({3.f+game->frame().interlockTravel,1.94f,0},L"SHELF",teal);}
+            if(recipe.interlock){loc({2.85f,2.54f,0},L"LINKED PLATEN",amber);loc({2.8f,recipe.liftConstruction.floorY-.06f,0},L"BOTTOM STOP",muted);loc({3.f+recipe.liftSensor.shelfDistance*game->frame().interlockTravel,1.94f,0},L"SHELF",teal);}
         }
         if(cascade()&&w>=850){
             auto loc=[&](Vec3 p,const wchar_t* n,COLORREF c){const auto s=project(p);label(s.x,s.y,n,c);};
@@ -388,7 +389,7 @@ struct View {
             if(f.result==Result::Released){status=L"ASSESSING NATIVE LIFT";advice=L"Original payload must be raised, with both stocks resting.";}
             if(f.result==Result::Seated){status=L"GRAVITY TRANSFER COMPLETE";advice=L"Heavy ballast raised the fastened payload. Retry or compare M.";}
             if(f.result==Result::Missed){status=L"LIFT NOT QUALIFIED";advice=L"Light ballast cannot raise the load; M swaps the ballast in a fresh rig.";}
-            if(interlock){if(f.result==Result::Released){status=f.interlockTripped?L"INTERLOCK / NATIVE PLATEN DESCENT":L"INTERLOCK / WAITING FOR LIFT";advice=L"The shelf moves only after the loaded lever reaches its rest envelope.";}if(f.result==Result::Seated){status=L"INTERLOCK COMPLETE";advice=L"Linked platen seated on its physical stop after the gravity-driven lift.";}if(f.result==Result::Missed){status=L"INTERLOCK HELD";advice=L"Without a qualifying lever lift the platen stays supported.";}}
+            if(recipe.interlock){if(f.result==Result::Released){status=f.interlockTripped?L"INTERLOCK / NATIVE PLATEN DESCENT":L"INTERLOCK / WAITING FOR LIFT";advice=L"The shelf moves only after the loaded lever reaches its rest envelope.";}if(f.result==Result::Seated){status=L"INTERLOCK COMPLETE";advice=L"Linked platen seated on its physical stop after the gravity-driven lift.";}if(f.result==Result::Missed){status=f.interlockTripped?L"PLATEN NOT SEATED":L"INTERLOCK HELD";advice=f.interlockTripped?L"Sensor tripped, but the platen did not qualify at the stop.":L"The authored lift condition never qualified.";}}
         }
         if(cascade()){
             if(f.result==Result::Ready){status=L"READY";advice=L"Drag the light gate down; dense stock is held until its own gate opens.";}
@@ -413,7 +414,7 @@ struct View {
         if(w>=640) label(w-210,10,std::wstring(camera==1?L"SIDE":camera==2?L"REVERSE":L"OBLIQUE")+L"  /  "+std::to_wstring(int(zoom*100))+L"%",muted);
         static constexpr const wchar_t* tabNames[]={L"1  Sling",L"2  Bridge",L"3  Transfer",L"4  Authored",L"5  Rebound",L"6  Cascade",L"7  Balance",L"8  Gantry"};
         for(int i=0;i<8;i++) button(l.tabs[i],tabNames[i],true,selectedTab==i);
-        label(18,75,crane()?L"A/D trolley, W/S hoist or drag. Space release. U recover missed load; G catch.":counterweight()?L"Drag support down or W/S. M: dense/light and Interlock variants. Space: assess.":cascade()?L"A/D light gate; E/Q dense gate. Tab W/S. M: fresh rig. Space: assess.":rebound()?L"Drag latch left; S/Down preload, W/Up ease. Space releases. Shift fine.":transfer()?L"Drag the rings; A/D lift, E/Q lower. Tab selects W/S. Shift fine."
+        label(18,75,crane()?L"A/D trolley, W/S hoist or drag. Space release. U recover missed load; G catch.":counterweight()?(selectedTab==3?L"Drag support down or W/S. M: compare ballast in this authored rig. Space: assess.":L"Drag support down or W/S. M: dense/light and Interlock variants. Space: assess."):cascade()?L"A/D light gate; E/Q dense gate. Tab W/S. M: fresh rig. Space: assess.":rebound()?L"Drag latch left; S/Down preload, W/Up ease. Space releases. Shift fine.":transfer()?L"Drag the rings; A/D lift, E/Q lower. Tab selects W/S. Shift fine."
                     :bridge()?L"Drag teal ring right; W/S or arrows. Orange links form the seam. Shift fine."
                                :L"Drag teal ring down; W/S or arrows. Shift fine. Wheel zoom.",muted);
         solid({0,hudTop,w,h},RGB(23,31,37));
@@ -441,7 +442,7 @@ struct View {
             label(left+barW+12,y-6,std::wstring(name)+L" "+std::to_wstring(int(actual*100+.5f))+L"%  / target "+std::to_wstring(int(desired*100+.5f))+L"%",colour);
         };
         meter(hudTop+76,game->draw(),game->target(),teal,crane()?L"TROLLEY":counterweight()?L"SUPPORT":rebound()?L"PRELOAD":cascade()?L"LIGHT GATE":transfer()?L"LOWER":L"DRAW");
-        if(counterweight()&&interlock)label(18,hudTop+95,L"Lift sensor: "+std::wstring(f.interlockTripped?L"TRIPPED":L"WAITING")+L" | shelf "+std::to_wstring(int(f.interlockTravel*100))+L"% | platen "+std::to_wstring(f.interlockLow)+L"/2280 below stop band",muted);
+        if(counterweight()&&recipe.interlock)label(18,hudTop+95,std::wstring(recipe.lightCounterweight?L"LIGHT":L"DENSE")+L" | sensor "+std::to_wstring(f.interlockSensorTicks)+L"/"+std::to_wstring(recipe.liftSensor.dwellTicks)+(f.interlockTripped?L" TRIPPED":L" WAITING")+L" | shelf "+std::to_wstring(int(f.interlockTravel*100))+L"% | platen "+std::to_wstring(f.interlockLow)+L"/"+std::to_wstring(tensile::liftPlatenCount(recipe)),muted);
         else if(counterweight())label(18,hudTop+95,L"Native truss / stocks: "+std::to_wstring(f.originalFound)+L" payload; "+std::to_wstring(f.stockFound[1])+L" ballast; "+std::to_wstring(f.broken)+L" broken links",muted);
         if(rebound())label(18,hudTop+95,L"Actual spring extension "+std::to_wstring(int(f.springExtension*1000))+L" mm  |  peak ram/stock "+std::to_wstring(int(f.peakRamSpeed*100))+L"/"+std::to_wstring(int(f.peakCargoSpeed*100))+L" cm/s",muted);
         if(crane()) meter(hudTop+101,game->lift(),game->liftTarget(),amber,L"HOIST");

@@ -1,0 +1,11 @@
+# Editable native linked stock, raised receiver, two guards. Matched sensor control.
+tensile 1
+template liftworks
+name Liftworks - Raised catch held
+ballast dense
+sensor 2.0 3.30 1.15 .18 30
+shelf 1.12 60
+platen 17 6 17
+catcher .78 14 3
+retainer 1
+floor_layers 3

@@ -1,0 +1,10 @@
+# Identical linked geometry, dense ballast, shelf travel and timing.
+# The higher payload centroid threshold should prevent the native lift sensor trip.
+tensile 1
+template liftworks
+name Liftworks - High threshold
+ballast dense
+sensor 2.0 3.30 1.15 0.18 45
+shelf 1.12 75
+retainer 1
+floor_layers 3
