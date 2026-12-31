@@ -29,7 +29,7 @@ struct RigRecipe {
     Vec3 goalMin{.49f,.10f,-.27f},goalMax{1.16f,.31f,.27f};
     Vec3 ribOrigin{.52f,.34f,0},ribGripStart{.52f,.61f,0};
     float ribTravel=.73f;
-    // Built-in Cascade Loadworks comparison: weak, reinforced, no safety net.
+    // Built-in Cascade Loadworks comparison: weak, reinforced, no safety net, two-stage relay, relay control.
     int cascadeMode=0;
     bool lightCounterweight=false;
     // Optional secondary deformable catcher, actually pinned/linked by solver.
@@ -51,6 +51,7 @@ struct Frame {
     float speed=0;
     // Rebound chamber telemetry from actual native snapshot/links, never a scripted event.
     uint32_t latchBroken=0, targetBroken=0;
+    uint32_t primarySeamBroken=0,secondarySeamBroken=0;
     float ramX=0, springExtension=0, peakRamSpeed=0, peakCargoSpeed=0;
     // Cascade: census from actual original stock samples, grouped by identity.
     std::array<uint32_t,2> upper{}, lower{}, heldAbove{}, floorContact{}, floorEver{}, outside{}, stockFound{};

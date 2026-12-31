@@ -145,7 +145,7 @@ struct View {
         if(k=='8'||k==VK_F8) {selectTab(7);return;}
         if(k=='7'||k==VK_F7) {selectTab(6);return;}
         if(k=='M'&&counterweight()) {lightCounterweight=!lightCounterweight;selectTab(6);return;}
-        if(k=='M'&&cascade()) {cascadeMode=(cascadeMode+1)%3;selectTab(5);return;}
+        if(k=='M'&&cascade()) {cascadeMode=(cascadeMode+1)%5;selectTab(5);return;}
         if(k==VK_TAB&&twoGrip()) {stopInput();liftSelected=!liftSelected;return;}
         if(k=='R') {stopInput();game->reset();paused=false;carry=0;}
         if(k=='P'||k==VK_ESCAPE) {paused=!paused;stopInput();carry=0;}
@@ -324,16 +324,16 @@ struct View {
         }
         if(cascade()&&w>=850){
             auto loc=[&](Vec3 p,const wchar_t* n,COLORREF c){const auto s=project(p);label(s.x,s.y,n,c);};
-            loc({-1.28f,2.63f,0},L"LIGHT / 320",teal);
-            loc({.15f,2.78f,0},L"DENSE / 1536",amber);
+            loc({-1.28f,2.63f+(cascadeMode>=3?.76f:0.f),0},L"LIGHT / 320",teal);
+            loc({.15f,2.78f+(cascadeMode>=3?.76f:0.f),0},L"DENSE / 1536",amber);
             // Leader labels align with actual pinned edges; don't obscure moving stock.
             auto tier=[&](float y,const wchar_t* name,COLORREF col){
                 auto a=project({-1.30f,y,-.924f}),b=project({-1.30f,y,.924f});
                 const auto edge=a.x<b.x?a:b;const int left=std::max(18,int(edge.x)-174);
                 label(left,edge.y-18,name,col);line({edge.x-36,edge.y-7},edge,col);
             };
-            tier(1.52f,L"PRIMARY NET",teal);
-            tier(.76f,cascadeMode==2?L"SAFETY NET ABSENT":L"SAFETY NET",RGB(111,198,137));
+            tier(cascadeMode>=3?2.28f:1.52f,L"PRIMARY NET",teal);if(cascadeMode>=3)tier(1.52f,L"RELAY NET",amber);
+            tier(cascadeMode>=3?.94f:.76f,cascadeMode==2?L"SAFETY NET ABSENT":L"SAFETY NET",RGB(111,198,137));
         }
         const int hovered=hitGrip(pointer.x,pointer.y);
         if(canDraw()&&handleVisible) {
@@ -394,6 +394,7 @@ struct View {
             if(f.result==Result::Released){status=L"ASSESSING NATIVE LOADS";advice=cascadeMode==1?L"Reinforced control: both loads must remain on the upper net.":cascadeMode==2?L"No safety net: expect floor impact, not recovery.":L"Both loads must rest in the safety zone, clear of the floor band.";}
             if(f.result==Result::Seated){status=cascadeMode==1?L"REINFORCED / PRIMARY HOLDS":L"OVERLOAD / SAFETY NET RECOVERY";advice=L"Both original loads at rest. R retry or M compare another native rig.";}
             if(f.result==Result::Missed){status=cascadeMode==2?L"NO SAFETY / FLOOR IMPACT":L"RECOVERY NOT QUALIFIED";advice=L"Compare load order, gate motion, or M for a fresh rig.";}
+            if(cascadeMode>=3&&f.result!=Result::Torn){advice=L"Relay: watch the primary and secondary nets fracture in sequence. M compares rig."; status=f.result==Result::Seated?(cascadeMode==4?L"PRIMARY HOLDS / RELAY IDLE":L"RELAY / RECOVERY COMPLETE"):f.secondarySeamBroken?L"SECONDARY FRACTURE":f.primarySeamBroken?L"PRIMARY FRACTURE":L"RELAY / PRIMARY HELD";}
             if(f.result==Result::Torn){status=L"COLLATERAL NET DAMAGE";advice=L"Unexpected fracture outside sacrificial seam. Retry.";}
         }
         COLORREF result=f.result==Result::Seated?teal:(f.result==Result::Torn||f.result==Result::Missed?RGB(244,120,78):amber);
@@ -420,6 +421,7 @@ struct View {
         const auto cargoCount=std::to_wstring(game->cargoCount());
         if(crane())label(18,hudTop+46,L"IN RECEIVER "+std::to_wstring(f.inside)+L"/"+cargoCount+L"  | clearance "+std::to_wstring(int(f.stockMinY[0]*100))+L" cm  | latches "+std::to_wstring(f.latchBroken)+L"/4"+(game->craneRecovery()?L"  | jaw "+std::to_wstring(game->craneGrabCount()):L""),pale);
         else if(counterweight())label(18,hudTop+46,L"PAYLOAD ABOVE 2m "+std::to_wstring(f.inside)+L"/"+cargoCount+L"  |  payload / ballast Y "+std::to_wstring(int(f.stockCenterY[0]*100))+L"/"+std::to_wstring(int(f.stockCenterY[1]*100))+L" cm",pale);
+        else if(cascade()&&cascadeMode>=3)label(18,hudTop+46,L"PRIMARY "+std::to_wstring(f.primarySeamBroken)+L"/213  | SECONDARY "+std::to_wstring(f.secondarySeamBroken)+L"/213  | CAUGHT "+std::to_wstring(f.lower[0]+f.lower[1])+L"  | FLOOR "+std::to_wstring(f.floorEver[0]+f.floorEver[1]),pale);
         else if(cascade())label(18,hudTop+46,L"UP ZONE "+std::to_wstring(f.upper[0])+L"/"+std::to_wstring(f.upper[1])+L"  |  LOW ZONE "+std::to_wstring(f.lower[0])+L"/"+std::to_wstring(f.lower[1])+L"  |  SEAM "+std::to_wstring(f.seamBroken)+L"/"+std::to_wstring(game->seamLinks())+L"  |  FLOOR BAND EVER "+std::to_wstring(f.floorEver[0]+f.floorEver[1]),pale);
         else if(rebound())label(18,hudTop+46,L"FUSES "+std::to_wstring(f.latchBroken)+L"/"+std::to_wstring(latchTotal)+L"  |  SEAM "+std::to_wstring(f.targetBroken)+L"/"+std::to_wstring(targetTotal)+L"  |  RECOVERY ZONE "+std::to_wstring(f.inside)+L"/"+cargoCount,pale);
         else label(18,hudTop+46,L"IN CATCHER "+std::to_wstring(f.inside)+L"/"+cargoCount+L"  |  original "+std::to_wstring(f.originalFound)+L"/"+cargoCount+L"  |  "+(bridge()?L"seam "+std::to_wstring(f.seamBroken)+L"/"+std::to_wstring(game->seamLinks()):L"broken "+std::to_wstring(f.broken))+L"  |  strain "+std::to_wstring(int(peak*100))+L"%",pale);
@@ -853,8 +855,18 @@ int craneWitness(View& v,const std::filesystem::path& out){
 
  return ok?0:1;
 }
+int relayWitness(View& v,const std::filesystem::path& out){
+ std::filesystem::create_directories(out);v.selectTab(5);for(int i=0;i<3;i++)v.key('M',true);if(v.cascadeMode!=3)return 1;
+ if(!v.capture(out/L"00-relay-compact.bmp",704,491))return 1;
+ for(int i=0;i<70;i++)v.step();v.game->setDraw(1);for(int i=0;i<220;i++)v.step();
+ if(!v.capture(out/L"01-primary-held.bmp"))return 1;
+ v.game->setLift(1);v.key(VK_SPACE,true);int a=-1,b=-1;
+ for(int i=0;i<720;i++){v.step();auto f=v.game->frame();if(a<0&&f.primarySeamBroken){a=i;if(!v.capture(out/L"02-primary-break.bmp"))return 1;}if(b<0&&f.secondarySeamBroken){b=i;if(!v.capture(out/L"03-secondary-break.bmp"))return 1;}if(f.result==Result::Seated)break;}
+ auto f=v.game->frame();return !(a>=0&&b>a&&f.result==Result::Seated&&f.floorEver[0]+f.floorEver[1]==0&&v.capture(out/L"04-recovered.bmp"));
+}
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     int argc=0; LPWSTR* argv=CommandLineToArgvW(GetCommandLineW(),&argc);
+    bool relayTesting=argc==3&&std::wstring(argv[1])==L"--relay-witness";
     bool craneTesting=argc==3&&std::wstring(argv[1])==L"--crane-witness";
     bool testing=argc==3&&std::wstring(argv[1])==L"--witness";
     bool counterweightTesting=argc==3&&std::wstring(argv[1])==L"--counterweight-witness";
@@ -862,13 +874,14 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     bool reboundTesting=argc==3&&std::wstring(argv[1])==L"--rebound-witness";
     bool recipeTesting=argc==4&&std::wstring(argv[1])==L"--recipe-witness";
     bool recipeLaunch=argc==3&&std::wstring(argv[1])==L"--recipe";
-    std::filesystem::path out=(craneTesting||testing||reboundTesting||cascadeTesting||counterweightTesting)?std::filesystem::path(argv[2]):recipeTesting?std::filesystem::path(argv[3]):std::filesystem::path();
+    std::filesystem::path out=(relayTesting||craneTesting||testing||reboundTesting||cascadeTesting||counterweightTesting)?std::filesystem::path(argv[2]):recipeTesting?std::filesystem::path(argv[3]):std::filesystem::path();
     std::filesystem::path rec=(recipeTesting||recipeLaunch)?std::filesystem::path(argv[2]):std::filesystem::path();
     LocalFree(argv);
-    if(craneTesting||testing||recipeTesting||reboundTesting||cascadeTesting||counterweightTesting) setFatalQuiet(true);
+    if(relayTesting||craneTesting||testing||recipeTesting||reboundTesting||cascadeTesting||counterweightTesting) setFatalQuiet(true);
     View v;
     if(recipeTesting||recipeLaunch)v.authored=tensile::loadRecipe(rec);
     v.selectTab(craneTesting?7:counterweightTesting?6:cascadeTesting?5:reboundTesting?4:recipeTesting||recipeLaunch?3:0);
+    if(relayTesting) return relayWitness(v,out);
     if(craneTesting) return craneWitness(v,out);
     if(counterweightTesting) return counterweightWitness(v,out);
     if(cascadeTesting) return cascadeWitness(v,out);
@@ -883,4 +896,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     if(!hwnd) return 2;ShowWindow(hwnd,show);SetTimer(hwnd,1,12,nullptr);
     MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
     return int(msg.wParam);
-} catch(const std::exception& e) {if(wcsstr(GetCommandLineW(),L"--crane-witness")||wcsstr(GetCommandLineW(),L"--witness")||wcsstr(GetCommandLineW(),L"--recipe-witness")||wcsstr(GetCommandLineW(),L"--rebound-witness")||wcsstr(GetCommandLineW(),L"--cascade-witness")||wcsstr(GetCommandLineW(),L"--counterweight-witness"))std::fprintf(stderr,"%s\n",e.what());else MessageBoxA(nullptr,e.what(),"TENSILE startup error",MB_OK|MB_ICONERROR);return 3;}
+} catch(const std::exception& e) {if(wcsstr(GetCommandLineW(),L"--relay-witness")||wcsstr(GetCommandLineW(),L"--crane-witness")||wcsstr(GetCommandLineW(),L"--witness")||wcsstr(GetCommandLineW(),L"--recipe-witness")||wcsstr(GetCommandLineW(),L"--rebound-witness")||wcsstr(GetCommandLineW(),L"--cascade-witness")||wcsstr(GetCommandLineW(),L"--counterweight-witness"))std::fprintf(stderr,"%s\n",e.what());else MessageBoxA(nullptr,e.what(),"TENSILE startup error",MB_OK|MB_ICONERROR);return 3;}

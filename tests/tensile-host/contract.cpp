@@ -62,7 +62,7 @@ int main(int argc,char** argv) try {
     auto authored=loadRecipe(argv[1]);require(authored.catchNet&&authored.name=="Twin-Net Catchworks","authored fixture");
     sceneContract(authored,64);
     sceneContract(builtInRecipe(Chamber::Rebound),275,504);
-    for(int i=0;i<3;++i)sceneContract(cascadeRecipe(i),320,1536);
+    for(int i=0;i<5;++i)sceneContract(cascadeRecipe(i),320,1536);
     for(bool light:{false,true})sceneContract(counterweightRecipe(light),1470,3696);
     sceneContract(builtInRecipe(Chamber::Crane),585);
     auto crane=buildRigScene(builtInRecipe(Chamber::Crane));
@@ -70,6 +70,12 @@ int main(int argc,char** argv) try {
     auto weak=buildRigScene(cascadeRecipe(0)),strong=buildRigScene(cascadeRecipe(1)),noNet=buildRigScene(cascadeRecipe(2));
     require(weak.pos.size()==strong.pos.size()&&weak.links.size()==strong.links.size()&&weak.mat[6].linkBreak>0&&strong.mat[6].linkBreak==0,"cascade fracture comparison");
     require(weak.pos.size()-noNet.pos.size()==2580 && weak.links.size()>noNet.links.size(),"actual safety weave removed");
+    auto relay=buildRigScene(cascadeRecipe(3)),blocked=buildRigScene(cascadeRecipe(4));
+    require(relay.pos.size()==17406&&relay.links.size()==64257&&relay.pos.size()==blocked.pos.size()&&relay.links.size()==blocked.links.size(),"relay geometry and matched control");
+    unsigned primary=0,secondary=0,blockedPrimary=0,blockedSecondary=0;
+    auto stages=[](const Scene& s,unsigned& p,unsigned& q){for(auto l:s.links)if(l.material==6){if(s.pos[l.a].y<1.9f)++q;else ++p;}};
+    stages(relay,primary,secondary);stages(blocked,blockedPrimary,blockedSecondary);
+    require(primary==213&&secondary==213&&blockedPrimary==0&&blockedSecondary==213,"independent relay stage seams with primary-only reinforced control");
     auto dense=buildRigScene(counterweightRecipe(false)),light=buildRigScene(counterweightRecipe(true));
     require(dense.pos.size()==18228&&dense.links.size()==192618&&dense.pos.size()==light.pos.size()&&dense.links.size()==light.links.size()&&dense.mat[2].density>light.mat[2].density,"counterweight comparison");
     const auto bad=std::filesystem::current_path()/"invalid-tensile-host-recipe.tensile";

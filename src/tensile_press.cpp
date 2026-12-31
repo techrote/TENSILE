@@ -73,11 +73,11 @@ Scene buildRebound() {
 namespace {
 // Loadworks is a separate gravity-driven mechanism. Variant changes one material condition or removes the secondary net.
 Scene buildCascade(int variant){
- const bool safety=variant!=2;const float weak=variant==1?0.f:.065f,stiff=1.5e6f,density=2.2f;
- Scene s;s.boxMin={-2.6f,0,-1.2f};s.boxMax={2.6f,3.1f,1.2f};s.substeps=16;s.matCount=8;s.grips={{{-.86f,2.14f,0}},{{.812f,2.14f,0}}};
+ const bool relay=variant>=3, safety=variant!=2; const float rise=relay?.76f:0.f; const float weak=variant==1?0.f:.065f,stiff=1.5e6f,density=2.2f;
+ Scene s;s.boxMin={-2.6f,0,-1.2f};s.boxMax={2.6f,3.1f+rise,1.2f};s.substeps=16;s.matCount=8;s.grips={{{-.86f,2.14f+rise,0}},{{.812f,2.14f+rise,0}}};
  constexpr float p=.044f,r=.022f;std::array<std::vector<Link>,64> gs;std::vector<uint64_t> used;
  auto mat=[&](int i,float den,float st,float br,float fr){s.mat[i].density=den;s.mat[i].linkStiffness=st;s.mat[i].linkBreak=br;s.mat[i].friction=fr;s.mat[i].linkDamping=.04f;};
- mat(0,.65f,stiff,.75f,.45f);mat(1,.45f,3e7f,0,.2f);mat(2,density,3e7f,0,.2f);mat(3,1,3e7f,0,.2f);mat(4,1,3e7f,0,.02f);mat(5,1,3e7f,0,.02f);mat(6,.65f,stiff,weak,.45f);mat(7,.65f,3e6f,0,.65f);
+ mat(0,.65f,stiff,.75f,.45f);mat(1,.45f,3e7f,0,.2f);mat(2,density,3e7f,0,.2f);mat(3,1,3e7f,0,.2f);mat(4,1,3e7f,0,.02f);mat(5,1,3e7f,0,.02f);mat(6,.65f,stiff,weak,.45f);mat(7,.65f,relay?1.2e7f:3e6f,0,.65f);
  auto add=[&](float x,float y,float z,int m,uint32_t f=0,uint32_t source=0){uint32_t n=uint32_t(s.pos.size());s.pos.push_back({x,y,z,r});s.vel.push_back({});s.phase.push_back(makePhase(m,f,0));s.source.push_back(source);used.push_back(0);return n;};
  auto link=[&](int a,int b,int m){auto n=std::countr_zero(~(used[a]|used[b]));if(n>=64)throw std::runtime_error("group");used[a]|=1ull<<n;used[b]|=1ull<<n;auto A=s.pos[a],B=s.pos[b];gs[n].push_back({uint32_t(a),uint32_t(b),std::hypot(A.x-B.x,A.y-B.y,A.z-B.z),uint16_t(m)});};
  auto net=[&](int m,float y,float sag,bool weak){constexpr int nx=60,nz=43;auto off=uint32_t(s.pos.size());for(int z=0;z<nz;z++)for(int x=0;x<nx;x++){float t=x/float(nx-1);float Y=y-sag*std::sin(t*3.14159265f);add((x-(nx-1)*.5f)*p,Y,(z-nz/2)*p,m,(x==0||x==nx-1)?kFlagPinned:0);}
@@ -86,14 +86,14 @@ Scene buildCascade(int variant){
  auto block=[&](int nx,int ny,int nz,float ox,float oy,float oz,int m,uint32_t source){auto off=uint32_t(s.pos.size());for(int z=0;z<nz;z++)for(int y=0;y<ny;y++)for(int x=0;x<nx;x++)add(ox+x*p,oy+y*p,oz+z*p,m,0,source);
  for(int z=0;z<nz;z++)for(int y=0;y<ny;y++)for(int x=0;x<nx;x++)for(int Z=std::max(0,z-1);Z<=std::min(nz-1,z+1);Z++)for(int Y=std::max(0,y-1);Y<=std::min(ny-1,y+1);Y++)for(int X=std::max(0,x-1);X<=std::min(nx-1,x+1);X++){int a=(z*ny+y)*nx+x,b=(Z*ny+Y)*nx+X;if(a<b)link(off+a,off+b,m);}
  };
- net(0,1.52f,.20f,true);if(safety)net(7,.76f,.23f,false);
- block(8,4,10,-.69f,2.19f,-.198f,1,1);
- block(12,8,16,.14f,2.19f,-.33f,2,2);
+ net(0,1.52f+rise,.20f,variant!=4);if(relay)net(0,1.52f,.20f,true);if(safety)net(7,relay?.94f:.76f,relay?.14f:.23f,false);
+ block(8,4,10,-.69f,2.19f+rise,-.198f,1,1);
+ block(12,8,16,.14f,2.19f+rise,-.33f,2,2);
  // Two physical hinged platforms with separate native pinned-grip poses. No cargo teleport.
- for(int z=0;z<25;z++)for(int x=0;x<15;x++)add(-.86f+x*p,2.14f,(z-12)*p,4,heldBy(0));
- for(int z=0;z<25;z++)for(int x=0;x<19;x++)add(.02f+x*p,2.14f,(z-12)*p,5,heldBy(1));
+ for(int z=0;z<25;z++)for(int x=0;x<15;x++)add(-.86f+x*p,2.14f+rise,(z-12)*p,4,heldBy(0));
+ for(int z=0;z<25;z++)for(int x=0;x<19;x++)add(.02f+x*p,2.14f+rise,(z-12)*p,5,heldBy(1));
  // Boundary side walls around receiving zone, not hidden colliders.
- for(int x=0;x<60;x++)for(int y=0;y<40;y++)for(int z:{-22,22})add((x-29.5f)*p,.025f+y*p,z*p,3,kFlagPinned);
+ for(int x=0;x<60;x++)for(int y=0;y<(relay?58:40);y++)for(int z:{-22,22})add((x-29.5f)*p,.025f+y*p,z*p,3,kFlagPinned);
  const float colors[8][3]={{.30f,.71f,.76f},{1,.73f,.24f},{.94f,.39f,.22f},{.28f,.36f,.43f},{.25f,.78f,.76f},{.90f,.66f,.28f},{.98f,.50f,.18f},{.43f,.77f,.49f}};
  const char* names[]={"Upper weave","Light stock","Dense stock","Pinned side guards","Light hinge","Dense hinge","Upper sacrificial seam","Safety weave"};
  for(int i=0;i<8;++i){std::copy_n(colors[i],3,s.mat[i].color);s.matName[i]=names[i];}
@@ -165,11 +165,11 @@ constexpr uint32_t cascadeLightCount=320,cascadeHeavyCount=1536;
 bool isOriginalCargo(const ParticleSample& p,Chamber k){return k==Chamber::Cascade?((p.source==1&&p.material==1)||(p.source==2&&p.material==2)):(p.source==1&&p.material==payload);}
 }
 RigRecipe cascadeRecipe(int mode){
-    if(mode<0||mode>2)throw std::runtime_error("Invalid cascade comparison");
+    if(mode<0||mode>4)throw std::runtime_error("Invalid cascade comparison");
     RigRecipe q;q.kind=Chamber::Cascade;q.cascadeMode=mode;
-    q.name=mode==1?"Cascade Loadworks - Reinforced":mode==2?"Cascade Loadworks - No safety net":"Cascade Loadworks - Weak seam";
+    q.name=mode==3?"Relay Loadworks - Two staged fractures":mode==4?"Relay Loadworks - Primary reinforced":mode==1?"Cascade Loadworks - Reinforced":mode==2?"Cascade Loadworks - No safety net":"Cascade Loadworks - Weak seam";
     q.boxMin={-2.6f,0,-1.2f};q.boxMax={2.6f,3.1f,1.2f};
-    q.drawStart={-.86f,2.14f,0};q.drawTravel={0,-.308f,0};q.liftStart={.812f,2.14f,0};q.liftTravel={0,-.396f,0};
+    const float rise=mode>=3?.76f:0.f;q.boxMax.y+=rise; q.drawStart={-.86f,2.14f+rise,0};q.drawTravel={0,-.308f,0};q.liftStart={.812f,2.14f+rise,0};q.liftTravel={0,-.396f,0};
     return q;
 }
 RigRecipe counterweightRecipe(bool light){
@@ -468,10 +468,10 @@ void SlingPress::advanceCascade(){
     std::copy_n(scene_.mat,kMaxMaterials,p.mat);
     sim_.step(p,scene_.substeps);sim_.snapshot(particles_);
     const auto bits=brokenMask();
-    frame_.broken=frame_.seamBroken=0;uint32_t seamCount=0;
+    const bool relay=recipe_.cascadeMode>=3; frame_.broken=frame_.seamBroken=frame_.primarySeamBroken=frame_.secondarySeamBroken=0;uint32_t seamCount=0;
     for(size_t i=0;i<scene_.links.size();++i){
         const bool b=(bits[i/32]&(1u<<(i%32)))!=0;frame_.broken+=b;
-        if(scene_.links[i].material==6){++seamCount;frame_.seamBroken+=b;}
+        if(scene_.links[i].material==6){++seamCount;frame_.seamBroken+=b; if(relay&&scene_.pos[scene_.links[i].a].y<1.9f)frame_.secondarySeamBroken+=b;else frame_.primarySeamBroken+=b;}
     }
     frame_.upper={};frame_.lower={};frame_.heldAbove={};frame_.floorContact={};frame_.outside={};frame_.stockFound={};
     frame_.stockMinY={100.f,100.f};frame_.stockSpeed={};frame_.stockCenterY={};
@@ -490,12 +490,12 @@ void SlingPress::advanceCascade(){
         const bool zone=std::abs(c.x)<=1.31f&&std::abs(c.z)<=1.0f;
         frame_.outside[n]+=!zone;frame_.floorContact[n]+=c.y<.08f;
         if(c.y<.08f&&v.id>0&&v.id<=cascadeFloorSeen_.size()&&!cascadeFloorSeen_[v.id-1]){cascadeFloorSeen_[v.id-1]=1;++frame_.floorEver[n];}
-        frame_.heldAbove[n]+=c.y>=2.f;frame_.upper[n]+=zone&&c.y>=.95f&&c.y<2.f;
-        frame_.lower[n]+=zone&&c.y>=.08f&&c.y<.95f;
+        const float rise=relay?.76f:0.f;frame_.heldAbove[n]+=c.y>=2.f+rise;frame_.upper[n]+=zone&&c.y>=.95f+rise&&c.y<2.f+rise;
+        frame_.lower[n]+=zone&&c.y>=.08f&&c.y<(relay?1.3f:.95f);
     }
     for(int i=0;i<2;++i)if(frame_.stockFound[i])frame_.stockCenterY[i]/=frame_.stockFound[i];
     if(frame_.lowerNetMinY==100.f)frame_.lowerNetMinY=0; // no-safety variant has no such particles
-    const bool reinforced=recipe_.cascadeMode==1,hasSafety=recipe_.cascadeMode!=2;
+    const bool reinforced=(recipe_.cascadeMode==1||recipe_.cascadeMode==4),hasSafety=recipe_.cascadeMode!=2;
     frame_.inside=reinforced?frame_.upper[0]+frame_.upper[1]:frame_.lower[0]+frame_.lower[1];
     const bool collateral=frame_.broken!=frame_.seamBroken;
     frame_.restQualified=hasSafety&&draw_>.99f&&lift_>.99f&&!collateral&&

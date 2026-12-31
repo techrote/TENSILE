@@ -3,9 +3,22 @@
 #include <cstdio>
 #include <exception>
 #include <array>
+#include <string_view>
 using namespace tensile;
-int main(int argc,char**) try {
+int main(int argc,char** argv) try {
     setFatalQuiet(true);
+    if(argc>1 && std::string_view(argv[1])=="relay") {
+        bool ok=true;
+        for(int mode:{3,4}){SlingPress g(cascadeRecipe(mode)); int primary=-1,secondary=-1;
+            std::printf("relay mode=%d particles=%zu links=%zu seam=%u\n",mode,g.scene().pos.size(),g.scene().links.size(),g.seamLinks()); std::fflush(stdout);
+            for(int t=0;t<70;t++)g.advance(); g.setDraw(1); for(int t=0;t<220;t++)g.advance();
+            auto f=g.frame();ok &= f.primarySeamBroken==0&&f.secondarySeamBroken==0&&f.heldAbove[1]==1536;
+            g.setLift(1);g.release();
+            for(int t=0;t<740;t++){g.advance();f=g.frame();if(primary<0&&f.primarySeamBroken)primary=t;if(secondary<0&&f.secondarySeamBroken)secondary=t;
+            if(t%30==0 || int(f.result)>=int(Result::Seated)){std::printf("mode=%d t=%d state=%d primary=%u secondary=%u first=%d/%d upper=%u/%u lower=%u/%u held=%u/%u floor=%u/%u broken=%u stock=%u speed=%.3f bad=%u\n",mode,t,int(f.result),f.primarySeamBroken,f.secondarySeamBroken,primary,secondary,f.upper[0],f.upper[1],f.lower[0],f.lower[1],f.heldAbove[0],f.heldAbove[1],f.floorEver[0],f.floorEver[1],f.broken,f.originalFound,f.speed,g.stats().badParticles); std::fflush(stdout);}if(int(f.result)>=int(Result::Seated))break;}
+            ok &= g.stats().badParticles==0&&f.originalFound==1856&&f.floorEver[0]+f.floorEver[1]==0&&f.result==Result::Seated&&(mode==3?(primary>=0&&secondary>primary&&f.primarySeamBroken==213&&f.secondarySeamBroken==213&&f.broken==426):(primary<0&&secondary<0&&f.broken==0));
+        }return ok?0:1;
+    }
     if(argc>1) {
         SlingPress t(Chamber::Transfer);bool pass=true;
         for(auto targets:{std::array{1.f,0.f},std::array{0.f,1.f},std::array{1.f,1.f}}) {
