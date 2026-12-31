@@ -1,0 +1,86 @@
+#pragma once
+#include "tensile_press.h"
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <utility>
+
+namespace tensile {
+// Construction is a separate initial recipe and CPU-native scene, never a live
+// GPU state mutation. The same validated recipe is used for preview and launch.
+enum class LiftField { Ballast, MinHeight, CentreHeight, MaxBallastHeight,
+    MaxSpeed, Dwell, ShelfTravel, ShelfTicks, Width, Height, Depth,
+    Floor, GuardRows, GuardMask, Retainer, FloorLayers, Count };
+
+inline RigRecipe liftWorkshopStarter(){
+    auto q=counterweightRecipe(false,true);
+    q.name="Liftworks Workshop";
+    q.liftSensor.dwellTicks=45;
+    q.liftSensor.shelfTicks=75;
+    q.liftConstruction.retainer=true;
+    q.liftConstruction.floorLayers=3;
+    return q;
+}
+
+class LiftWorkshop {
+    RigRecipe q_;
+    Scene preview_;
+    size_t active_=0;
+public:
+    explicit LiftWorkshop(const RigRecipe& q){replace(q);}
+    const RigRecipe& recipe() const {return q_;}
+    const Scene& preview() const {return preview_;}
+    size_t active() const {return active_;}
+    void replace(const RigRecipe& q){
+        if(!q.interlock||q.kind!=Chamber::Counterweight)
+            throw std::runtime_error("Workshop only opens Liftworks construction recipes");
+        // Encoder and native builder validate before replacing any previous draft.
+        (void)encodeLiftworksRecipe(q);
+        auto next=buildRigScene(q);
+        size_t active=std::count_if(next.phase.begin(),next.phase.end(),
+            [](uint32_t phase){return (phase&kFlagPinned)==0;});
+        q_=q;preview_=std::move(next);active_=active;
+    }
+    std::string encoded() const {return encodeLiftworksRecipe(q_);}
+    bool adjust(LiftField field,int direction){
+        if(direction!=1&&direction!=-1) return false;
+        auto next=q_;
+        auto& a=next.liftSensor;
+        auto& c=next.liftConstruction;
+        auto integer=[&](auto& v,int low,int high,int step=1){
+            v=std::clamp(int(v)+direction*step,low,high);
+        };
+        auto decimal=[&](float& v,int low,int high,int step){
+            if(low>high) return;
+            int old=int(std::round(v*100.f));
+            int n=std::clamp(old+direction*step,low,high);
+            // Preserve an imported value exactly if blocked at a bound.
+            if(n!=old && (direction>0?float(n)/100.f>v:float(n)/100.f<v)) v=float(n)/100.f;
+        };
+        switch(field){
+        case LiftField::Ballast: next.lightCounterweight=direction<0;break;
+        case LiftField::MinHeight:
+            decimal(a.payloadMinY,6,std::min(349,int(std::floor(a.payloadCenterY*100.f+.0001f))),5);break;
+        case LiftField::CentreHeight:
+            decimal(a.payloadCenterY,std::max(6,int(std::ceil(a.payloadMinY*100.f-.0001f))),349,5);break;
+        case LiftField::MaxBallastHeight:decimal(a.ballastMaxY,6,349,5);break;
+        case LiftField::MaxSpeed:decimal(a.maxSpeed,1,100,1);break;
+        case LiftField::Dwell:integer(a.dwellTicks,1,120,5);break;
+        case LiftField::ShelfTravel:decimal(a.shelfDistance,1,145,5);break;
+        case LiftField::ShelfTicks:integer(a.shelfTicks,30,240,5);break;
+        case LiftField::Width:integer(c.platenShape[0],5,17);break;
+        case LiftField::Height:integer(c.platenShape[1],2,12);break;
+        case LiftField::Depth:integer(c.platenShape[2],5,21);break;
+        case LiftField::Floor:decimal(c.floorY,20,115,5);break;
+        case LiftField::GuardRows:integer(c.guardRows,1,18);break;
+        case LiftField::GuardMask:integer(c.guardMask,0,3);break;
+        case LiftField::Retainer:c.retainer=direction>0;break;
+        case LiftField::FloorLayers:integer(c.floorLayers,1,4);break;
+        default:return false;
+        }
+        if(encodeLiftworksRecipe(next)==encoded())return false;
+        replace(next);
+        return true;
+    }
+};
+}

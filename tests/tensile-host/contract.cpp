@@ -1,5 +1,7 @@
 // CPU-only contract of production TENSILE authored geometry, not a solver witness.
 #include "tensile_press.h"
+#include "tensile_workshop.h"
+#include <chrono>
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -215,6 +217,51 @@ int main(int argc,char** argv) try {
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\nfloor_layers 5\n");
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\nretainer 1\nretainer 0\n");
     invalidRecipe(bad,"tensile 1\ntemplate workshop\nretainer 1\n");
+    // Actual model used by the graphical workshop: independent staged recipe,
+    // exact native preview, physically changed stock and unchanged previous draft
+    // on invalid open. No GPU solver is called by staging.
+    const auto started=std::chrono::steady_clock::now();
+    LiftWorkshop workshop(liftWorkshopStarter());
+    const auto startEncoded=workshop.encoded();
+    const auto initialCount=workshop.preview().pos.size(),initialLinks=workshop.preview().links.size();
+    const auto initialActive=workshop.active();
+    require(initialCount==authoredLock.pos.size()&&initialLinks==authoredLock.links.size(),"workshop starter exact qualified construction");
+    require(initialActive==size_t(std::count_if(workshop.preview().phase.begin(),workshop.preview().phase.end(),[](auto p){return !(p&kFlagPinned);})),"measured unpinned count");
+    require(workshop.adjust(LiftField::Width,1)&&workshop.adjust(LiftField::Height,-1)&&workshop.adjust(LiftField::Depth,1),"workshop independent linked-stock dimensions");
+    require(liftPlatenCount(workshop.recipe())==16*7*20&&stock(workshop.preview(),4)==16*7*20,"workshop real stock census");
+    require(workshop.preview().links.size()!=initialLinks&&workshop.active()==initialActive-2280+16*7*20,"edited live-topology preview, not extra drawing");
+    auto withoutRight=workshop.preview().pos.size();
+    require(workshop.adjust(LiftField::GuardMask,-1)&&withoutRight-workshop.preview().pos.size()==14*23,"workshop removes actual left guard first (mask 2)");
+    auto withRetainer=workshop.preview().pos.size();
+    require(workshop.adjust(LiftField::Retainer,-1)&&withRetainer-workshop.preview().pos.size()==13*23,"workshop removes actual retainer");
+    auto backedCount=workshop.preview().pos.size();
+    require(workshop.adjust(LiftField::FloorLayers,1)&&workshop.preview().pos.size()-backedCount==19*23,"add actual backing");
+    auto oldFloor=workshop.recipe().liftConstruction.floorY;
+    require(workshop.adjust(LiftField::Floor,1)&&workshop.recipe().liftConstruction.floorY>oldFloor,"shift actual receiver floor");
+    const auto committed=workshop.encoded();
+    auto badDraft=workshop.recipe();badDraft.liftConstruction.platenShape[0]=100;
+    bool rejected=false;try{workshop.replace(badDraft);}catch(const std::runtime_error&){rejected=true;}
+    require(rejected&&workshop.encoded()==committed,"invalid staged geometry leaves preceding draft intact");
+    rejected=false;try{workshop.replace(builtInRecipe(Chamber::Sling));}catch(const std::runtime_error&){rejected=true;}
+    require(rejected&&workshop.encoded()==committed,"other template cannot silently replace editor state");
+    const auto file=std::filesystem::current_path()/"workshop-host-roundtrip.tensile";
+    {std::ofstream output(file);output<<committed;require(bool(output),"save authored workshop draft");}
+    LiftWorkshop reloaded(loadRecipe(file));std::filesystem::remove(file);
+    require(reloaded.encoded()==committed&&reloaded.preview().pos.size()==workshop.preview().pos.size()&&reloaded.preview().links.size()==workshop.preview().links.size()&&reloaded.preview().phase==workshop.preview().phase&&reloaded.preview().source==workshop.preview().source,"exact preview-to-save-reload contract");
+    for(size_t i=0;i<reloaded.preview().pos.size();++i){auto a=reloaded.preview().pos[i],b=workshop.preview().pos[i];require(a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w,"reloaded preview positions exact");}
+    for(size_t i=0;i<reloaded.preview().links.size();++i){auto a=reloaded.preview().links[i],b=workshop.preview().links[i];require(a.a==b.a&&a.b==b.b&&a.material==b.material&&a.rest==b.rest,"reloaded preview links exact");}
+    auto sensorOnly=workshop.recipe();auto oldSource=workshop.preview().source;
+    require(workshop.adjust(LiftField::Dwell,1)&&workshop.adjust(LiftField::ShelfTicks,1),"staged authored sensor and actuator parameters");
+    require(workshop.preview().source==oldSource&&workshop.recipe().liftSensor.dwellTicks==sensorOnly.liftSensor.dwellTicks+5&&workshop.recipe().liftSensor.shelfTicks==sensorOnly.liftSensor.shelfTicks+5,"sensor edit does not alter stock identities");
+    auto minBound=workshop.recipe();minBound.liftSensor.payloadMinY=minBound.liftSensor.payloadCenterY=2.401f;
+    workshop.replace(minBound);require(!workshop.adjust(LiftField::MinHeight,1)&&!workshop.adjust(LiftField::CentreHeight,-1),"imported non-centimetre coupled sensor bounds refuse impossible edit");
+    auto extreme=liftWorkshopStarter();extreme.liftConstruction.platenShape={17,12,21};extreme.liftConstruction.floorLayers=4;extreme.liftConstruction.guardRows=18;
+    workshop.replace(extreme);require(!workshop.adjust(LiftField::Width,1)&&!workshop.adjust(LiftField::Height,1)&&!workshop.adjust(LiftField::Depth,1),"actual construction fit bounds");
+    const auto largeCount=workshop.preview().pos.size(),largeLinks=workshop.preview().links.size(),largeActive=workshop.active();
+    sceneContract(workshop.recipe(),1470,3696);
+    workshop.replace(liftWorkshopStarter());
+    require(workshop.encoded()==startEncoded&&workshop.preview().pos.size()==initialCount&&workshop.preview().links.size()==initialLinks,"restore exact initial authored state");
+    std::cout<<"Workshop actual preview: starter "<<initialCount<<" particles / "<<initialActive<<" active / "<<initialLinks<<" links; high-stock authored "<<largeCount<<" / "<<largeActive<<" / "<<largeLinks<<". CPU staging plus contracts "<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count()<<" ms total (not solver timing).\n";
     std::cout<<"Constructed raised tray, independent guide removal, exact linked reopen, changed stock census and goal negatives passed.\n";
     std::cout<<"Liftworks authored save/reopen, exact linked geometry, delayed and held observation criteria, interrupted dwell, latched travel and strict variants passed.\n";
     std::cout<<"TENSILE production scene/recipe CPU contracts passed; solver and gameplay NOT executed.\n";
