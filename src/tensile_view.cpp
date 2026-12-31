@@ -167,7 +167,7 @@ struct View {
         game=tab==7?std::make_unique<tensile::SlingPress>(Chamber::Crane):tab==6?std::make_unique<tensile::SlingPress>(tensile::counterweightRecipe(lightCounterweight,interlock)):tab==3?std::make_unique<tensile::SlingPress>(authored):tab==5?std::make_unique<tensile::SlingPress>(tensile::cascadeRecipe(cascadeMode)):std::make_unique<tensile::SlingPress>(tab==4?Chamber::Rebound:Chamber(tab));
         selectedTab=tab;paused=false;carry=0;camera=tab>=6||counterweight()?1:2;liftSelected=false;zoom=1;handleVisible=liftVisible=false;
     }
-    bool canDraw() const {return game->frame().result==Result::Ready||game->frame().result==Result::Drawing;}
+    bool canDraw() const {return game->frame().result==Result::Ready||game->frame().result==Result::Drawing||(tensile::liftFreeform(game->recipe())&&game->frame().result==Result::Released);}
     void stopInput() { dragging=false; up=down=liftUp=liftDown=lowerUp=lowerDown=fine=false; }
     void focusLost() {stopInput();paused=true;carry=0;}
     int hitGrip(int x,int y) const {
@@ -185,6 +185,7 @@ struct View {
     }
     const wchar_t* primaryLabel() const {
         if(paused) return L"RESUME (P)";
+        if(canDraw()&&tensile::liftFreeform(game->recipe()))return game->frame().result==Result::Released?L"LINK ARMED":L"ARM LINK (SPACE)";
         if(canDraw()) return crane()?(game->craneRecovery()?(game->craneGrabbed()?L"RELEASE (SPACE)":L"CATCH (G)"):L"UNLATCH (SPACE)"):counterweight()?L"ASSESS (SPACE)":cascade()?L"ASSESS (SPACE)":rebound()?L"RELEASE (SPACE)":bridge()||transfer()?L"LOCK (SPACE)":L"OPEN RIB (SPACE)";
         if(crane()&&game->frame().result==Result::Missed) return L"RECOVER (U)";
         if(transfer()&&game->frame().result==Result::Missed&&game->frame().broken==0) return L"REOPEN (U)";
@@ -267,6 +268,7 @@ struct View {
         if(k=='T') showStrain=!showStrain;
         if(k=='X') cutaway=!cutaway;
         if(k=='U'&&!paused&&game->reopen()) stopInput();
+        if(!paused&&(k=='J'||k=='K')&&tensile::liftFreeform(game->recipe())){game->manualLiftDrop(k=='K'?1:0);return;}
         if(k=='G'&&!paused&&crane()) {stopInput();game->craneGrab();}
         if(k==VK_SPACE&&!paused) {stopInput();game->release();}
     }
@@ -324,9 +326,9 @@ struct View {
         label({l.preview.left+7,l.preview.top+2,l.preview.right-5,l.preview.top+23},L"Centre slice: teal lever | amber payload | terracotta ballast / platen | green shelf",muted);
         const auto& a=q.liftSensor;const auto& c=q.liftConstruction;
         auto d=[](float v){std::wostringstream out;out<<std::fixed<<std::setprecision(2)<<v;return out.str();};
-        const std::array<const wchar_t*,int(LiftField::Count)> names={L"Ballast",L"Min payload Y (m)",L"Centre payload Y (m)",L"Max ballast Y (m)",L"Max speed (m/s)",L"Dwell (ticks)",L"Shelf travel (m)",L"Shelf duration (ticks)",L"Platen width",L"Platen height",L"Platen depth",L"Catch floor (m)",L"Guard rows",L"Side guards",L"Upper retainer",L"Floor layers",L"A->B relay",L"B width",L"B height",L"B dwell (ticks)"};
+        const std::array<const wchar_t*,int(LiftField::Count)> names={L"Ballast",L"Min payload Y (m)",L"Centre payload Y (m)",L"Max ballast Y (m)",L"Max speed (m/s)",L"Dwell (ticks)",L"Shelf travel (m)",L"Shelf duration (ticks)",L"Platen width",L"Platen height",L"Platen depth",L"Catch floor (m)",L"Guard rows",L"Side guards",L"Upper retainer",L"Floor layers",L"Relay wiring",L"B width",L"B height",L"Relay dwell (ticks)"};
         const wchar_t* guards[]={L"None",L"Left",L"Right",L"Both"};
-        const wchar_t* relayModes[]={L"Absent",L"Linked",L"Isolated"};
+        const wchar_t* relayModes[]={L"Absent",L"Linked",L"Isolated",L"Arrival",L"Freeform",L"Reverse (B->A)"};
         const std::array<std::wstring,int(LiftField::Count)> values={q.lightCounterweight?L"Light":L"Dense",d(a.payloadMinY),d(a.payloadCenterY),d(a.ballastMaxY),d(a.maxSpeed),std::to_wstring(a.dwellTicks),d(a.shelfDistance),std::to_wstring(a.shelfTicks),std::to_wstring(c.platenShape[0]),std::to_wstring(c.platenShape[1]),std::to_wstring(c.platenShape[2]),d(c.floorY),std::to_wstring(c.guardRows),guards[c.guardMask],c.retainer?L"On":L"Off",std::to_wstring(c.floorLayers),relayModes[q.liftRelay.mode],std::to_wstring(q.liftRelay.width),std::to_wstring(q.liftRelay.height),std::to_wstring(q.liftRelay.dwellTicks)};
         for(int i=0;i<int(LiftField::Count);i++){
             auto r=l.rows[i];solid(r,RGB(29,40,46));label({r.left+4,r.top,r.right-4,r.bottom-20},names[i],muted);
@@ -485,7 +487,7 @@ struct View {
             loc({-2.30f,.42f,0},L"LOWER STOP",muted);
             line(project({.30f,2.0f,0}),project({2.f,2.0f,0}),RGB(89,117,86),1);loc({2.03f,2.05f,0},L"2m",muted);
             if(recipe.interlock){loc({2.85f,2.72f,0},L"PLATEN A",amber);loc({2.8f,recipe.liftConstruction.floorY-.06f,0},L"BOTTOM STOP",muted);loc({3.f+recipe.liftSensor.shelfDistance*game->frame().interlockTravel,1.94f,0},L"SHELF A",teal);
-                if(recipe.liftRelay.mode){const float dx=tensile::liftRelayOffset;loc({2.85f+dx,2.86f,0},L"PLATEN B",amber);loc({3.f+dx+1.12f*game->frame().relayTravel,1.94f,0},L"SHELF B",teal);line(project({3.7f,1.14f,0}),project({2.7f+dx,1.14f,0}),recipe.liftRelay.mode==1?teal:muted,2);loc({4.15f,1.12f,0},recipe.liftRelay.mode==1?L"A REST -> B":L"LINK OPEN",muted);}
+                if(recipe.liftRelay.mode){const float dx=tensile::liftRelayOffset;loc({2.85f+dx,2.86f,0},L"PLATEN B",amber);loc({3.f+dx+1.12f*game->frame().relayTravel,1.94f,0},L"SHELF B",teal);line(project({3.7f,1.14f,0}),project({2.7f+dx,1.14f,0}),recipe.liftRelay.mode!=2?teal:muted,2);loc({4.15f,1.12f,0},recipe.liftRelay.mode==1?L"A REST -> B":recipe.liftRelay.mode==2?L"LINK OPEN":recipe.liftRelay.mode==5?L"B ARRIVAL -> A":L"A ARRIVAL -> B",muted);}
             }
         }
         if(cascade()&&w>=850){
@@ -555,9 +557,13 @@ struct View {
             if(recipe.interlock){if(f.result==Result::Released){status=f.interlockTripped?L"INTERLOCK / NATIVE PLATEN DESCENT":L"INTERLOCK / WAITING FOR LIFT";advice=L"The shelf moves only after the loaded lever reaches its rest envelope.";}if(f.result==Result::Seated){status=L"INTERLOCK COMPLETE";advice=L"Linked platen seated on its physical stop after the gravity-driven lift.";}if(f.result==Result::Missed){status=f.interlockTripped?L"PLATEN NOT SEATED":L"INTERLOCK HELD";advice=f.interlockTripped?L"Sensor tripped, but the platen did not qualify at the stop.":L"The authored lift condition never qualified.";}}
         }
         if(counterweight()&&recipe.liftRelay.mode){
-            if(f.result==Result::Released){status=f.relayTripped?L"RELAY B DESCENDING":f.interlockTripped?L"A DESCENDING / B WAITING":L"WAITING FOR LEVER";advice=recipe.liftRelay.mode==2?L"B is isolated: A can descend but cannot command B.":L"B shelf is commanded only after all original A stock rests in its physical receiver.";}
+            if(f.result==Result::Released){status=f.relayTripped?L"RELAY B DESCENDING":f.interlockTripped?L"A DESCENDING / B WAITING":L"WAITING FOR LEVER";advice=recipe.liftRelay.mode==2?L"B is isolated: A can descend but cannot command B.":recipe.liftRelay.mode==1?L"B shelf moves after all original A stock rests in its receiver.":L"B shelf moves after 25% of original A arrives in its receiver.";}
             if(f.result==Result::Seated){status=L"RELAY COMPLETE";advice=L"Both original linked stocks seated after the observed A-to-B sequence.";}
             if(f.result==Result::Missed){status=recipe.liftRelay.mode==2?L"B LINK OPEN / HELD":L"RELAY NOT QUALIFIED";advice=L"Inspect both source counts, shelf travels and rest dwell. B never moves solely on elapsed time.";}
+        }
+        if(tensile::liftFreeform(recipe)){
+            status=f.result==Result::Released?L"FREEFORM / LINK ARMED":L"FREEFORM / LINK DISARMED";
+            advice=recipe.liftRelay.mode==5?L"K starts B; Space arms B-arrival -> A. J overrides A; R resets.":L"J drops A; K drops B. Space arms A-arrival link. Move support freely; R resets.";
         }
         if(cascade()){
             if(f.result==Result::Ready){status=L"READY";advice=L"Drag the light gate down; dense stock is held until its own gate opens.";}
@@ -583,7 +589,7 @@ struct View {
         button(workshopButton(w),L"WORKSHOP (B)");
         static constexpr const wchar_t* tabNames[]={L"1  Sling",L"2  Bridge",L"3  Transfer",L"4  Authored",L"5  Rebound",L"6  Cascade",L"7  Balance",L"8  Gantry"};
         for(int i=0;i<8;i++) button(l.tabs[i],tabNames[i],true,selectedTab==i);
-        label(18,75,crane()?L"A/D trolley, W/S hoist or drag. Space release. U recover missed load; G catch.":counterweight()?(selectedTab==3?L"Drag support down or W/S. M: compare ballast in this authored rig. Space: assess.":L"Drag support down or W/S. M: dense/light and Interlock variants. Space: assess."):cascade()?L"A/D light gate; E/Q dense gate. Tab W/S. M: fresh rig. Space: assess.":rebound()?L"Drag latch left; S/Down preload, W/Up ease. Space releases. Shift fine.":transfer()?L"Drag the rings; A/D lift, E/Q lower. Tab selects W/S. Shift fine."
+        label(18,75,crane()?L"A/D trolley, W/S hoist or drag. Space release. U recover missed load; G catch.":counterweight()?(tensile::liftFreeform(recipe)?L"W/S support; J drop A; K drop B. Space arms link; R reset.":selectedTab==3?L"Drag support down or W/S. M: compare ballast in this authored rig. Space: assess.":L"Drag support down or W/S. M: dense/light and Interlock variants. Space: assess."):cascade()?L"A/D light gate; E/Q dense gate. Tab W/S. M: fresh rig. Space: assess.":rebound()?L"Drag latch left; S/Down preload, W/Up ease. Space releases. Shift fine.":transfer()?L"Drag the rings; A/D lift, E/Q lower. Tab selects W/S. Shift fine."
                     :bridge()?L"Drag teal ring right; W/S or arrows. Orange links form the seam. Shift fine."
                                :L"Drag teal ring down; W/S or arrows. Shift fine. Wheel zoom.",muted);
         solid({0,hudTop,w,h},RGB(23,31,37));
@@ -611,9 +617,9 @@ struct View {
             label(left+barW+12,y-6,std::wstring(name)+L" "+std::to_wstring(int(actual*100+.5f))+L"%  / target "+std::to_wstring(int(desired*100+.5f))+L"%",colour);
         };
         meter(hudTop+76,game->draw(),game->target(),teal,crane()?L"TROLLEY":counterweight()?L"SUPPORT":rebound()?L"PRELOAD":cascade()?L"LIGHT GATE":transfer()?L"LOWER":L"DRAW");
-        if(counterweight()&&recipe.interlock)label(18,hudTop+95,std::wstring(recipe.lightCounterweight?L"LIGHT":L"DENSE")+L" | sensor "+std::to_wstring(f.interlockSensorTicks)+L"/"+std::to_wstring(recipe.liftSensor.dwellTicks)+(f.interlockTripped?L" TRIPPED":L" WAITING")+L" | shelf "+std::to_wstring(int(f.interlockTravel*100))+L"% | platen "+std::to_wstring(f.interlockLow)+L"/"+std::to_wstring(tensile::liftPlatenCount(recipe)),muted);
+        if(counterweight()&&recipe.interlock)label(18,hudTop+95,std::wstring(recipe.liftRelay.mode==5?L"B->A":recipe.lightCounterweight?L"LIGHT":L"DENSE")+L" | sensor "+std::to_wstring(f.interlockSensorTicks)+L"/"+std::to_wstring(recipe.liftRelay.mode==5?recipe.liftRelay.dwellTicks:recipe.liftSensor.dwellTicks)+(f.interlockManual?L" MANUAL":f.interlockTripped?L" TRIPPED":L" WAITING")+L" | shelf "+std::to_wstring(int(f.interlockTravel*100))+L"% | platen "+std::to_wstring(f.interlockLow)+L"/"+std::to_wstring(tensile::liftPlatenCount(recipe)),muted);
         else if(counterweight())label(18,hudTop+95,L"Native truss / stocks: "+std::to_wstring(f.originalFound)+L" payload; "+std::to_wstring(f.stockFound[1])+L" ballast; "+std::to_wstring(f.broken)+L" broken links",muted);
-        if(counterweight()&&recipe.liftRelay.mode)label(18,hudTop+110,L"B | "+std::wstring(recipe.liftRelay.mode==2?L"ISOLATED":f.relayTripped?L"TRIPPED":L"WAITING")+L" "+std::to_wstring(f.relaySensorTicks)+L"/"+std::to_wstring(recipe.liftRelay.dwellTicks)+L" | shelf "+std::to_wstring(int(f.relayTravel*100))+L"% | stock "+std::to_wstring(f.relayLow)+L"/"+std::to_wstring(tensile::liftRelayCount(recipe)),muted);
+        if(counterweight()&&recipe.liftRelay.mode)label(18,hudTop+110,L"B | "+std::wstring(recipe.liftRelay.mode==2?L"ISOLATED":f.relayManual?L"MANUAL":f.relayTripped?L"TRIPPED":L"WAITING")+L" "+(recipe.liftRelay.mode==5?L"MANUAL START":std::to_wstring(f.relaySensorTicks)+L"/"+std::to_wstring(recipe.liftRelay.dwellTicks))+L" | shelf "+std::to_wstring(int(f.relayTravel*100))+L"% | stock "+std::to_wstring(f.relayLow)+L"/"+std::to_wstring(tensile::liftRelayCount(recipe)),muted);
         if(rebound())label(18,hudTop+95,L"Actual spring extension "+std::to_wstring(int(f.springExtension*1000))+L" mm  |  peak ram/stock "+std::to_wstring(int(f.peakRamSpeed*100))+L"/"+std::to_wstring(int(f.peakCargoSpeed*100))+L" cm/s",muted);
         if(crane()) meter(hudTop+101,game->lift(),game->liftTarget(),amber,L"HOIST");
         if(twoGrip()) meter(hudTop+101,game->lift(),game->liftTarget(),amber,cascade()?L"DENSE GATE":L"LIFT");
@@ -622,7 +628,7 @@ struct View {
         solid({left,dwellY,left+dwellW,dwellY+7},RGB(49,63,70));
         const int filled=int(dwellW*std::min(f.settleTicks,tensile::requiredSettledTicks)/tensile::requiredSettledTicks);
         solid({left,dwellY,left+filled,dwellY+7},teal);
-        label(left+dwellW+12,dwellY-6,L"REST DWELL "+std::to_wstring(f.settleTicks)+L"/"+std::to_wstring(tensile::requiredSettledTicks)+(canDraw()?L"  (not started)":L""),muted);
+        label(left+dwellW+12,dwellY-6,tensile::liftFreeform(recipe)?L"UNSCORED / manual reset":L"REST DWELL "+std::to_wstring(f.settleTicks)+L"/"+std::to_wstring(tensile::requiredSettledTicks)+(canDraw()?L"  (not started)":L""),muted);
         button(l.buttons[0],primaryLabel(),primaryEnabled(),primaryEnabled());
         button(l.buttons[1],paused?L"RESUME":L"PAUSE");
         button(l.buttons[2],L"VIEW (C)");
@@ -1143,8 +1149,95 @@ int linkedRelayWorkshopWitness(View& v,const std::filesystem::path& out){
     v.key('R',true);check(!v.game->frame().relayTripped&&!v.game->frame().relayLow&&v.game->frame().relayFound==tensile::liftRelayCount(v.game->recipe()),"reset restores both stock modules");
     return ok?0:1;
 }
+int freeformWorkshopWitness(View& v,const std::filesystem::path& out){
+    std::filesystem::create_directories(out);bool ok=true;
+    auto check=[&](bool yes,const char* why){ok&=yes;std::printf("%s %s\n",yes?"PASS":"FAIL",why);std::fflush(stdout);};
+    const int w=704,h=491;auto layout=workshopLayout(w,h);
+    auto click=[&](RECT r){return v.clickUi((r.left+r.right)/2,(r.top+r.bottom)/2,w,h);};
+    auto tick=[&](int n){for(int t=0;t<n;++t)v.step();};
+    check(click(workshopButton(w))&&v.workshop.has_value(),"open physical workshop");
+    for(int i=0;i<4;++i)check(click(layout.plus[int(LiftField::RelayMode)]),"cycle authored relay mode");
+    check(v.workshop->recipe().liftRelay.mode==4&&v.workshop->preview().pos.size()>29000,"stage freeform 29K+ native particles");
+    check(v.capture(out/L"01-freeform-preview.bmp",w,h),"freeform preview capture");
+    check(click(layout.apply),"apply playground");
+    tick(70);v.key('P',true);v.key('K',true);check(!v.game->frame().relayTripped,"paused input cannot command shelf");v.key('P',true);
+    v.key('K',true);tick(400);auto f=v.game->frame();
+    check(f.relayManual&&f.relayTripped&&f.relayLow==tensile::liftRelayCount(v.game->recipe())&&!f.interlockTripped&&!f.interlockLow,"B independently drops first while A remains held");
+    check(v.capture(out/L"02-manual-B-only.bmp"),"B-only capture");
+    v.key('J',true);tick(400);f=v.game->frame();
+    check(f.interlockManual&&f.interlockLow==tensile::liftPlatenCount(v.game->recipe())&&f.relayLow==tensile::liftRelayCount(v.game->recipe()),"A drops independently after B");
+    v.key(VK_SPACE,true);v.game->setDraw(1);tick(250);check(v.game->draw()>.99f,"support remains controllable after arm");
+    tick(1000);f=v.game->frame();check(f.result==Result::Released&&!f.settleTicks&&!f.restQualified&&!v.game->stats().badParticles,"playground continues beyond prior score timeout");
+    check(v.capture(out/L"03-both-delivered-unscored.bmp"),"unscored pair capture");
+    v.key('R',true);f=v.game->frame();check(!f.relayManual&&!f.interlockManual&&!f.relayTripped&&!f.interlockTripped&&f.relayLow==0&&f.interlockLow==0,"reset clears manual state and restores held stock");
+    // Independent forward auto-link witness; the original manual sequence
+    // above does not by itself exercise the armed A-arrival threshold.
+    check(click(workshopButton(w))&&v.workshop.has_value(),"reopen exact forward playground for shorter dwell");
+    for(int i=0;i<4;++i)check(click(layout.minus[int(LiftField::RelayDwell)]),"edit authored arrival dwell");
+    check(v.workshop->recipe().liftRelay.mode==4&&v.workshop->recipe().liftRelay.dwellTicks==5,"forward five-tick dwell changes wiring only");
+    check(click(layout.apply),"apply same stock with shorter dwell");
+    tick(70);v.key('J',true);tick(410);f=v.game->frame();
+    const auto aCount=tensile::liftPlatenCount(v.game->recipe());
+    const auto bCount=tensile::liftRelayCount(v.game->recipe());
+    check(f.interlockManual&&f.interlockFound==aCount&&f.interlockLow==aCount&&!f.relayTripped&&!f.relayLow,
+        "unarmed A arrival physically holds B");
+    check(v.capture(out/L"04-A-arrived-B-held.bmp"),"forward held control capture");
+    v.key('R',true);v.key(VK_SPACE,true);v.key('J',true);
+    int arrival=-1,trip=-1,firstB=-1;unsigned tripA=0,tripFound=0;bool early=false;
+    for(int t=0;t<650;++t){v.step();f=v.game->frame();
+        const bool observed=tensile::liftPlatenArrived(v.game->recipe(),f);
+        if(arrival<0&&observed)arrival=t;
+        if(arrival<0&&f.relayTripped)early=true;
+        if(trip<0&&f.relayTripped){trip=t;tripA=f.interlockLow;tripFound=f.interlockFound;
+            check(observed&&!f.relayManual,"B trips on observed A arrival");
+            check(v.capture(out/L"05-forward-trigger.bmp"),"forward trigger capture");}
+        if(firstB<0&&f.relayLow)firstB=t;
+    }
+    std::printf("forward arrival=%d trip=%d B_entry=%d A_at_trip=%u census=%u quarter=%u A=%u B=%u support=%.3f bad=%u broken=%u\n",
+        arrival,trip,firstB,tripA,tripFound,(aCount+3)/4,f.interlockLow,f.relayLow,v.game->draw(),v.game->stats().badParticles,f.broken);
+    check(!early&&arrival>=0&&trip>=arrival+int(v.game->recipe().liftRelay.dwellTicks)-1&&firstB>trip&&tripFound==aCount&&tripA>=(aCount+3)/4&&tripA<aCount,
+        "actual partial-stock quarter threshold and five-tick consecutive dwell");
+    check(f.interlockFound==aCount&&f.interlockLow==aCount&&f.relayFound==bCount&&f.relayLow==bCount&&v.game->draw()==0.f
+        &&f.result==Result::Released&&!f.broken&&!v.game->stats().badParticles,"forward relay delivers both original stocks unscored with lever held");
+    check(v.capture(out/L"06-both-stocks-forward.bmp"),"forward result capture");
+    v.key('R',true);f=v.game->frame();check(!f.relayTripped&&!f.interlockTripped&&!f.relayLow&&!f.interlockLow,"forward reset restores held stocks");
+    return ok?0:1;
+}
+int reverseWorkshopWitness(View& v,const std::filesystem::path& out){
+    std::filesystem::create_directories(out);bool ok=true;
+    auto check=[&](bool yes,const char* why){ok&=yes;std::printf("%s %s\n",yes?"PASS":"FAIL",why);std::fflush(stdout);};
+    const int w=704,h=491;auto layout=workshopLayout(w,h);
+    auto click=[&](RECT r){return v.clickUi((r.left+r.right)/2,(r.top+r.bottom)/2,w,h);};
+    auto tick=[&](int n){for(int t=0;t<n;++t)v.step();};
+    if(!click(workshopButton(w))||!v.workshop){check(false,"open reverse workshop");return 1;}
+    for(int i=0;i<5;++i)check(click(layout.plus[int(LiftField::RelayMode)]),"cycle relay mode");
+    check(v.workshop->recipe().liftRelay.mode==5&&v.workshop->preview().pos.size()>29000,"reverse stock preview");
+    check(click(layout.apply),"apply reverse playground");
+    tick(70);v.key('K',true);tick(410);auto f=v.game->frame();
+    check(f.relayManual&&f.relayLow==tensile::liftRelayCount(v.game->recipe())&&!f.interlockTripped&&!f.interlockLow,
+        "unarmed B arrival physically held A");
+    check(v.capture(out/L"01-B-arrived-A-held.bmp"),"held control capture");
+    v.key('R',true);v.key(VK_SPACE,true);v.key('K',true);
+    int arrival=-1,trip=-1,firstA=-1;
+    for(int t=0;t<650;++t){v.step();f=v.game->frame();
+        if(arrival<0&&tensile::liftRelayArrived(v.game->recipe(),f))arrival=t;
+        if(trip<0&&f.interlockTripped){trip=t;check(tensile::liftRelayArrived(v.game->recipe(),f)&&!f.interlockManual,
+            "A trips on observed B arrival");check(v.capture(out/L"02-reverse-trigger.bmp"),"reverse trigger capture");}
+        if(firstA<0&&f.interlockLow)firstA=t;
+    }
+    std::printf("reverse arrival=%d trip=%d A_entry=%d A=%u B=%u support=%.3f bad=%u broken=%u\n",
+        arrival,trip,firstA,f.interlockLow,f.relayLow,v.game->draw(),v.game->stats().badParticles,f.broken);
+    check(arrival>=0&&trip>=arrival+int(v.game->recipe().liftRelay.dwellTicks)-1&&firstA>trip
+        &&f.interlockLow==tensile::liftPlatenCount(v.game->recipe())&&f.relayLow==tensile::liftRelayCount(v.game->recipe())
+        &&v.game->draw()==0.f&&!f.broken&&!v.game->stats().badParticles,"B reverse relay delivers both original stocks with lever held");
+    check(v.capture(out/L"03-both-stocks-reverse.bmp"),"reverse result capture");
+    v.key('R',true);f=v.game->frame();check(!f.interlockTripped&&!f.relayTripped&&!f.interlockLow&&!f.relayLow,"reverse reset");
+    return ok?0:1;
+}
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     int argc=0; LPWSTR* argv=CommandLineToArgvW(GetCommandLineW(),&argc);
+    bool reverseTesting=argc==3&&std::wstring(argv[1])==L"--reverse-workshop-witness";
+    bool freeformTesting=argc==3&&std::wstring(argv[1])==L"--freeform-workshop-witness";
     bool linkedRelayTesting=argc==3&&std::wstring(argv[1])==L"--linked-relay-workshop-witness";
     bool workshopTesting=argc==3&&std::wstring(argv[1])==L"--workshop-witness";
     bool relayTesting=argc==3&&std::wstring(argv[1])==L"--relay-witness";
@@ -1155,13 +1248,15 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     bool reboundTesting=argc==3&&std::wstring(argv[1])==L"--rebound-witness";
     bool recipeTesting=argc==4&&std::wstring(argv[1])==L"--recipe-witness";
     bool recipeLaunch=argc==3&&std::wstring(argv[1])==L"--recipe";
-    std::filesystem::path out=(linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||reboundTesting||cascadeTesting||counterweightTesting)?std::filesystem::path(argv[2]):recipeTesting?std::filesystem::path(argv[3]):std::filesystem::path();
+    std::filesystem::path out=(reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||reboundTesting||cascadeTesting||counterweightTesting)?std::filesystem::path(argv[2]):recipeTesting?std::filesystem::path(argv[3]):std::filesystem::path();
     std::filesystem::path rec=(recipeTesting||recipeLaunch)?std::filesystem::path(argv[2]):std::filesystem::path();
     LocalFree(argv);
-    if(linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||recipeTesting||reboundTesting||cascadeTesting||counterweightTesting) setFatalQuiet(true);
+    if(reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||recipeTesting||reboundTesting||cascadeTesting||counterweightTesting) setFatalQuiet(true);
     View v;
     if(recipeTesting||recipeLaunch)v.authored=tensile::loadRecipe(rec);
     v.selectTab(craneTesting?7:counterweightTesting?6:cascadeTesting?5:reboundTesting?4:recipeTesting||recipeLaunch?3:0);
+    if(reverseTesting) return reverseWorkshopWitness(v,out);
+    if(freeformTesting) return freeformWorkshopWitness(v,out);
     if(linkedRelayTesting) return linkedRelayWorkshopWitness(v,out);
     if(workshopTesting) return workshopWitness(v,out);
     if(relayTesting) return relayWitness(v,out);
@@ -1179,4 +1274,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     if(!hwnd) return 2;ShowWindow(hwnd,show);SetTimer(hwnd,1,12,nullptr);
     MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
     return int(msg.wParam);
-} catch(const std::exception& e) {if(wcsstr(GetCommandLineW(),L"--linked-relay-workshop-witness")||wcsstr(GetCommandLineW(),L"--workshop-witness")||wcsstr(GetCommandLineW(),L"--relay-witness")||wcsstr(GetCommandLineW(),L"--crane-witness")||wcsstr(GetCommandLineW(),L"--witness")||wcsstr(GetCommandLineW(),L"--recipe-witness")||wcsstr(GetCommandLineW(),L"--rebound-witness")||wcsstr(GetCommandLineW(),L"--cascade-witness")||wcsstr(GetCommandLineW(),L"--counterweight-witness"))std::fprintf(stderr,"%s\n",e.what());else MessageBoxA(nullptr,e.what(),"TENSILE startup error",MB_OK|MB_ICONERROR);return 3;}
+} catch(const std::exception& e) {if(wcsstr(GetCommandLineW(),L"--reverse-workshop-witness")||wcsstr(GetCommandLineW(),L"--freeform-workshop-witness")||wcsstr(GetCommandLineW(),L"--linked-relay-workshop-witness")||wcsstr(GetCommandLineW(),L"--workshop-witness")||wcsstr(GetCommandLineW(),L"--relay-witness")||wcsstr(GetCommandLineW(),L"--crane-witness")||wcsstr(GetCommandLineW(),L"--witness")||wcsstr(GetCommandLineW(),L"--recipe-witness")||wcsstr(GetCommandLineW(),L"--rebound-witness")||wcsstr(GetCommandLineW(),L"--cascade-witness")||wcsstr(GetCommandLineW(),L"--counterweight-witness"))std::fprintf(stderr,"%s\n",e.what());else MessageBoxA(nullptr,e.what(),"TENSILE startup error",MB_OK|MB_ICONERROR);return 3;}

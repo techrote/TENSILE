@@ -65,3 +65,6 @@ set_tests_properties(native-liftworks-workshop PROPERTIES LABELS GPU)
 
 add_test(NAME native-liftworks-linked-relay COMMAND tensile-witness liftworks-relay)
 set_tests_properties(native-liftworks-linked-relay PROPERTIES LABELS GPU)
+
+add_test(NAME native-liftworks-reverse-workshop COMMAND tensile-play --reverse-workshop-witness "${CMAKE_CURRENT_BINARY_DIR}/reverse-workshop-witness")
+set_tests_properties(native-liftworks-reverse-workshop PROPERTIES LABELS GPU)

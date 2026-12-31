@@ -275,7 +275,62 @@ int main(int argc,char** argv) try {
     require(workshop.adjust(LiftField::RelayHeight,1)&&workshop.preview().pos.size()==linkedCount+17*21&&workshop.preview().links.size()>linkedLinks,"B width and height are actual native construction");
     const auto relayEncoded=workshop.encoded();{std::ofstream out(file);out<<relayEncoded;}
     auto relayReopened=loadRecipe(file);std::filesystem::remove(file);require(encodeLiftworksRecipe(relayReopened)==relayEncoded&&liftRelayCount(relayReopened)==17*11*21,"relay recipe roundtrip");
-    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay 3 17 10 25\n");
+    auto arrival=linked;arrival.liftRelay.mode=3;
+    auto freeform=linked;freeform.liftRelay.mode=4;
+    require(liftFreeform(freeform)&&!liftFreeform(arrival),"only explicit playground is unscored");
+    workshop.replace(arrival);
+    require(workshop.preview().source==ls.source&&workshop.preview().links.size()==ls.links.size(),"arrival uses identical physical stock");
+    require(workshop.adjust(LiftField::RelayMode,1)&&workshop.recipe().liftRelay.mode==4&&workshop.preview().source==ls.source,"playground selectable without replacing native topology");
+    auto fm=Frame{};fm.result=Result::Released;fm.interlockTripped=true;fm.interlockFound=liftPlatenCount(arrival);fm.interlockLow=(fm.interlockFound+3)/4-1;
+    for(int i=0;i<30;++i)updateLiftRelayLatch(arrival,fm);
+    require(!fm.relayTripped&&fm.relaySensorTicks==0,"below-quarter arrival cannot fire");
+    fm.interlockLow++;for(int i=0;i<24;++i)updateLiftRelayLatch(arrival,fm);
+    require(!fm.relayTripped&&fm.relaySensorTicks==24&&!liftPlatenSettled(arrival,fm),"moving arrival accrues distinct physical dwell");
+    fm.interlockFound--;updateLiftRelayLatch(arrival,fm);require(fm.relaySensorTicks==0,"incomplete A census cancels arrival dwell");
+    fm.interlockFound++;for(int i=0;i<25;++i)updateLiftRelayLatch(arrival,fm);
+    require(fm.relayTripped&&advanceLiftRelayTravel(arrival,fm)>0&&!liftPlatenSettled(arrival,fm),"arrival triggers B before A rests");
+    auto sandbox=Frame{};require(!commandLiftDrop(arrival,sandbox,0)&&!commandLiftDrop(freeform,sandbox,2),"manual actuator limited to playground and valid module");
+    require(commandLiftDrop(freeform,sandbox,1)&&sandbox.relayManual&&!sandbox.interlockTripped&&sandbox.relaySensorTicks==0&&advanceLiftRelayTravel(freeform,sandbox)>0,"manual B first with no fabricated observations");
+    require(!commandLiftDrop(freeform,sandbox,1)&&commandLiftDrop(freeform,sandbox,0)&&sandbox.interlockManual&&advanceShelfTravel(freeform.liftSensor,sandbox)>0,"independent one-shot manual A and B");
+    sandbox=Frame{};sandbox.interlockTripped=true;sandbox.interlockFound=liftPlatenCount(freeform);sandbox.interlockLow=sandbox.interlockFound;
+    for(int i=0;i<30;++i)updateLiftRelayLatch(freeform,sandbox);
+    require(!sandbox.relayTripped,"playground automatic link remains disarmed");
+    sandbox.result=Result::Released;for(int i=0;i<25;++i)updateLiftRelayLatch(freeform,sandbox);
+    require(sandbox.relayTripped&&!sandbox.relayManual,"armed playground can automatically cascade");
+    const auto freeEncoded=workshop.encoded();{std::ofstream out(file);out<<freeEncoded;}
+    auto freeReopen=loadRecipe(file);std::filesystem::remove(file);require(liftFreeform(freeReopen)&&encodeLiftworksRecipe(freeReopen)==freeEncoded,"playground recipe persists");
+    std::cout<<"Arrival / freeform: exact physical stocks, early threshold, census/dwell negatives, manual overrides, arming and save roundtrip passed.\n";
+    auto reverse=freeform;reverse.liftRelay.mode=5;
+    workshop.replace(freeform);
+    require(workshop.adjust(LiftField::RelayMode,1)&&workshop.recipe().liftRelay.mode==5
+        &&workshop.preview().source==ls.source&&workshop.preview().phase==ls.phase
+        &&workshop.preview().links.size()==ls.links.size(),"reverse wiring preserves physical stock");
+    Frame rev{};rev.relayFound=liftRelayCount(reverse);rev.relayLow=rev.relayFound;
+    for(int i=0;i<30;++i)updateLiftReverseLatch(reverse,rev);
+    require(!rev.interlockTripped&&!rev.interlockSensorTicks,"reverse link requires arming and source command");
+    rev.result=Result::Released;
+    for(int i=0;i<30;++i)updateLiftReverseLatch(reverse,rev);
+    require(!rev.interlockTripped,"unreleased B stock cannot fire A");
+    require(commandLiftDrop(reverse,rev,1)&&advanceLiftRelayTravel(reverse,rev)>0,"B manual command moves its own shelf");
+    rev.relayLow=(rev.relayFound+3)/4-1;
+    for(int i=0;i<30;++i)updateLiftReverseLatch(reverse,rev);
+    require(!rev.interlockTripped&&!rev.interlockSensorTicks,"reverse link refuses below-quarter B arrival");
+    ++rev.relayLow;
+    for(int i=0;i<24;++i)updateLiftReverseLatch(reverse,rev);
+    require(!rev.interlockTripped&&rev.interlockSensorTicks==24,"reverse link observes full authored dwell");
+    --rev.relayFound;updateLiftReverseLatch(reverse,rev);
+    require(!rev.interlockSensorTicks,"reverse link rejects incomplete B census");
+    ++rev.relayFound;rev.broken=1;updateLiftReverseLatch(reverse,rev);
+    require(!rev.interlockSensorTicks,"reverse link rejects fractured stock");
+    rev.broken=0;
+    for(int i=0;i<25;++i)updateLiftReverseLatch(reverse,rev);
+    require(rev.interlockTripped&&!rev.interlockManual&&advanceShelfTravel(reverse.liftSensor,rev)>0
+         &&!liftRelaySettled(reverse,rev),"reverse sensor trips A without lever qualification or settled B");
+    const auto reverseEncoded=workshop.encoded();{std::ofstream out(file);out<<reverseEncoded;}
+    auto reverseReopen=loadRecipe(file);std::filesystem::remove(file);
+    require(liftFreeform(reverseReopen)&&encodeLiftworksRecipe(reverseReopen)==reverseEncoded,"reverse wiring roundtrips");
+    std::cout<<"Reverse freeform: native scene identity, armed B-arrival -> A, missing census/fracture/dwell negatives and save roundtrip passed.\n";
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay 6 17 10 25\n");
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay 1 18 10 25\n");
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay 1 17 10 0\n");
     invalidRecipe(bad,"tensile 1\ntemplate workshop\nrelay 1 17 10 25\n");
