@@ -70,7 +70,10 @@ class SlingPress {
     float draw_=0, desired_=0, open_=0;
     float lift_=0, desiredLift_=0;
     int held_=0, flight_=0;
-    bool craneBlocked_=false;
+    bool craneBlocked_=false, craneRecovery_=false, craneGrabbed_=false;
+    Vec3 grabbedOffset_{},craneGrabCenter_{};
+    std::vector<uint32_t> craneGrabIds_;
+    uint32_t craneGrabCount_=0;
     void advanceRebound();
     void advanceCascade();
     void advanceCounterweight();
@@ -94,6 +97,12 @@ public:
     Vec3 drawPose(float value) const;
     Vec3 cranePose(float horizontal,float rise) const;
     bool craneBlocked() const {return craneBlocked_;}
+    bool craneRecovery() const {return craneRecovery_;}
+    bool craneGrabbed() const {return craneGrabbed_;}
+    uint32_t craneGrabCount() const {return craneGrabCount_;}
+    Vec3 recoveryJaw() const;
+    Vec3 craneGrabCenter() const {return craneGrabCenter_;}
+    bool craneGrab();
     uint32_t seamLinks() const;
     const Frame& frame() const { return frame_; }
     float draw() const { return draw_; }

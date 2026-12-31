@@ -347,6 +347,8 @@ SlingPress::SlingPress(const RigRecipe& recipe):recipe_(recipe),chamber_(recipe.
     if(chamber_==Chamber::Crane){craneBlocked_=false;sampleCrane();}
 }
 void SlingPress::reset() {
+    if(craneGrabbed_)sim_.grabEnd();
+    craneRecovery_=craneGrabbed_=false;craneGrabCount_=0;grabbedOffset_={};craneGrabIds_.clear();craneGrabCenter_={};
     sim_.reset();
     frame_={}; cascadeFloorSeen_.clear(); draw_=desired_=open_=lift_=desiredLift_=0; held_=flight_=0;
     sim_.snapshot(particles_);
@@ -381,11 +383,16 @@ uint32_t SlingPress::seamLinks() const {
 }
 void SlingPress::release() {
     if(frame_.result==Result::Ready || frame_.result==Result::Drawing) {
+        if(chamber_==Chamber::Crane&&craneRecovery_){if(!craneGrabbed_)return;sim_.grabEnd();craneGrabbed_=false;craneGrabCount_=0;craneGrabIds_.clear();craneGrabCenter_={};}
         if(chamber_==Chamber::Rebound)desired_=draw_; // the external actuator stops injecting work
         frame_.result=Result::Released;
     }
 }
 bool SlingPress::reopen() {
+    if(chamber_==Chamber::Crane&&frame_.result==Result::Missed&&frame_.broken==4&&frame_.latchBroken==4){
+        craneRecovery_=true;craneGrabbed_=false;craneGrabCount_=0;desired_=draw_;desiredLift_=lift_;
+        frame_.result=Result::Drawing;held_=flight_=0;frame_.settleTicks=0;return true;
+    }
     // Transfer's attempt lock is purely a grip lock, not a physical release.
     // Resume the exact same intact solver state; no reset or repaired links.
     if(chamber_!=Chamber::Transfer || frame_.result!=Result::Missed || frame_.broken!=0) return false;
@@ -542,22 +549,45 @@ void SlingPress::advanceCounterweight(){
 
 
 Vec3 SlingPress::cranePose(float horizontal,float rise) const{return {-1.4f+2.8f*horizontal,1.f+1.50f*rise,0};}
+Vec3 SlingPress::recoveryJaw() const {
+ const auto hook=cranePose(draw_,lift_);
+ return {hook.x,hook.y-.67f,0};
+}
+bool SlingPress::craneGrab(){
+ if(chamber_!=Chamber::Crane||!craneRecovery_||craneGrabbed_||frame_.result!=Result::Drawing||frame_.broken!=4)return false;
+ // The downward recovery jaw only reaches cargo at the current carriage X/Y.
+ // The finite downward ray excludes non-cargo tags (floor, wall, tether).
+ const auto jaw=recoveryJaw();const Vec3 origin{jaw.x,jaw.y,0},dir{0,-1,0};
+ Vec3 hit{};if(!sim_.pick(origin,dir,&hit)||jaw.y-hit.y>.23f)return false;
+ constexpr float radius=.135f;
+ std::vector<uint32_t> ids;
+ for(const auto& a:particles_){auto p=a.position;if(std::hypot(p.x-hit.x,p.y-hit.y,p.z-hit.z)<radius){
+    if(!isOriginalCargo(a,chamber_))return false;
+    ids.push_back(a.id);
+ }}
+ if(ids.size()<4)return false;
+ Vec3 actual{};if(!sim_.grabBegin(origin,dir,radius,&actual))return false;
+ // Native grab spring follows the carriage delta, with the exact initial hit offset.
+ grabbedOffset_={actual.x-jaw.x,actual.y-jaw.y,actual.z-jaw.z};
+ std::sort(ids.begin(),ids.end());craneGrabIds_=std::move(ids);craneGrabCount_=uint32_t(craneGrabIds_.size());craneGrabbed_=true;sampleCrane();return true;
+}
 void SlingPress::sampleCrane(){
- frame_.originalFound=frame_.inside=0;frame_.cargo={};frame_.speed=0;frame_.stockMinY[0]=100;
- for(auto& a:particles_)if(isOriginalCargo(a,chamber_)){auto p=a.position;++frame_.originalFound;frame_.inside+=inside(p,recipe_.goalMin,recipe_.goalMax);frame_.cargo.x+=p.x/cargoCount_;frame_.cargo.y+=p.y/cargoCount_;frame_.cargo.z+=p.z/cargoCount_;frame_.stockMinY[0]=std::min(frame_.stockMinY[0],p.y);frame_.speed=std::max(frame_.speed,std::hypot(a.velocity.x,a.velocity.y,a.velocity.z));}
+ frame_.originalFound=frame_.inside=0;frame_.cargo={};frame_.speed=0;frame_.stockMinY[0]=100;craneGrabCenter_={};
+ for(auto& a:particles_)if(isOriginalCargo(a,chamber_)){auto p=a.position;++frame_.originalFound;frame_.inside+=inside(p,recipe_.goalMin,recipe_.goalMax);frame_.cargo.x+=p.x/cargoCount_;frame_.cargo.y+=p.y/cargoCount_;frame_.cargo.z+=p.z/cargoCount_;frame_.stockMinY[0]=std::min(frame_.stockMinY[0],p.y);frame_.speed=std::max(frame_.speed,std::hypot(a.velocity.x,a.velocity.y,a.velocity.z));if(craneGrabbed_&&std::binary_search(craneGrabIds_.begin(),craneGrabIds_.end(),a.id)){craneGrabCenter_.x+=p.x/craneGrabCount_;craneGrabCenter_.y+=p.y/craneGrabCount_;craneGrabCenter_.z+=p.z/craneGrabCount_;}}
 }
 void SlingPress::advanceCrane(){
  craneBlocked_=false;
  if(frame_.result!=Result::Released){
   float next=draw_+std::clamp(desired_-draw_,-.008f,.008f),rise=lift_+std::clamp(desiredLift_-lift_,-.012f,.012f);
   const bool inCorridor=std::abs(cranePose(draw_,lift_).x)<.63f;
-  if(std::abs(cranePose(next,lift_).x)<.63f&&frame_.stockMinY[0]<1.10f&&std::abs(cranePose(next,lift_).x)<std::abs(cranePose(draw_,lift_).x)){next=draw_;craneBlocked_=true;}
-  if(inCorridor&&rise<lift_&&frame_.stockMinY[0]<1.17f){rise=lift_;craneBlocked_=true;}
+  if((!craneRecovery_||craneGrabbed_)&&std::abs(cranePose(next,lift_).x)<.63f&&frame_.stockMinY[0]<1.10f&&std::abs(cranePose(next,lift_).x)<std::abs(cranePose(draw_,lift_).x)){next=draw_;craneBlocked_=true;}
+  if((!craneRecovery_||craneGrabbed_)&&inCorridor&&rise<lift_&&frame_.stockMinY[0]<1.17f){rise=lift_;craneBlocked_=true;}
   draw_=next;lift_=rise;
  } else ++flight_;
  SimParams p;p.boxMin=scene_.boxMin;p.boxMax=scene_.boxMax;p.dt=1.f/(60*scene_.substeps);p.sleeping=false;p.reproducible=true;p.airDrag=.45f;p.gripCount=1;p.grips[0]=scene_.grips[0];p.grips[0].center=cranePose(draw_,lift_);
  std::copy_n(scene_.mat,kMaxMaterials,p.mat);
  if(frame_.result==Result::Released)p.mat[6].linkBreak=.0001f;
+ if(craneGrabbed_){auto jaw=recoveryJaw();p.grabbing=true;p.grabStrength=2.f;p.grabPoint={jaw.x+grabbedOffset_.x,jaw.y+grabbedOffset_.y,jaw.z+grabbedOffset_.z};}
  sim_.step(p,scene_.substeps);sim_.snapshot(particles_);sampleCrane();
  const auto bits=brokenMask();frame_.broken=frame_.latchBroken=0;
  for(size_t i=0;i<scene_.links.size();i++)if(bits[i/32]&(1u<<(i%32))){++frame_.broken;if(scene_.links[i].material==6)++frame_.latchBroken;}

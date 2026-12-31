@@ -79,11 +79,12 @@ struct View {
         return b<a?1:0;
     }
     bool primaryEnabled() const {
-        return paused||canDraw()||(transfer()&&game->frame().result==Result::Missed&&game->frame().broken==0);
+        return paused||canDraw()||(crane()&&game->frame().result==Result::Missed)||(transfer()&&game->frame().result==Result::Missed&&game->frame().broken==0);
     }
     const wchar_t* primaryLabel() const {
         if(paused) return L"RESUME (P)";
-        if(canDraw()) return crane()?L"UNLATCH (SPACE)":counterweight()?L"ASSESS (SPACE)":cascade()?L"ASSESS (SPACE)":rebound()?L"RELEASE (SPACE)":bridge()||transfer()?L"LOCK (SPACE)":L"OPEN RIB (SPACE)";
+        if(canDraw()) return crane()?(game->craneRecovery()?(game->craneGrabbed()?L"RELEASE (SPACE)":L"CATCH (G)"):L"UNLATCH (SPACE)"):counterweight()?L"ASSESS (SPACE)":cascade()?L"ASSESS (SPACE)":rebound()?L"RELEASE (SPACE)":bridge()||transfer()?L"LOCK (SPACE)":L"OPEN RIB (SPACE)";
+        if(crane()&&game->frame().result==Result::Missed) return L"RECOVER (U)";
         if(transfer()&&game->frame().result==Result::Missed&&game->frame().broken==0) return L"REOPEN (U)";
         if(game->frame().result==Result::Released) return rebound()?L"REBOUND...":L"SETTLING...";
         if(game->frame().result==Result::Seated) return L"COMPLETE";
@@ -98,7 +99,7 @@ struct View {
         for(int i=0;i<int(l.buttons.size());i++) if(contains(l.buttons[i],x,y)) {
             switch(UiAction(i)) {
             case UiAction::Primary:
-                if(primaryEnabled()) key(paused?'P':canDraw()?VK_SPACE:'U',true);
+                if(primaryEnabled()) key(paused?'P':canDraw()?(crane()&&game->craneRecovery()&&!game->craneGrabbed()?'G':VK_SPACE):'U',true);
                 break;
             case UiAction::Pause:key('P',true);break;
             case UiAction::View:key('C',true);break;
@@ -152,6 +153,7 @@ struct View {
         if(k=='T') showStrain=!showStrain;
         if(k=='X') cutaway=!cutaway;
         if(k=='U'&&!paused&&game->reopen()) stopInput();
+        if(k=='G'&&!paused&&crane()) {stopInput();game->craneGrab();}
         if(k==VK_SPACE&&!paused) {stopInput();game->release();}
     }
     void step() {
@@ -310,6 +312,7 @@ struct View {
             labelWorld({.72f,.64f,.38f},L"RECOVERY BAY",teal);
             labelWorld({-1.65f,.65f,.42f},L"TENSION BANKS",teal);
         }
+        if(crane()&&game->craneRecovery()){auto jaw=project(game->recoveryJaw());ring(jaw,10,game->craneGrabbed()?amber:teal);line(project(game->cranePose(game->draw(),game->lift())),jaw,teal,2);if(game->craneGrabbed()){auto center=project(game->craneGrabCenter());line(jaw,center,amber,2);ring(center,5,amber);}}
         if(crane()) {auto hook=project(game->cranePose(game->draw(),game->lift()));line(project({-1.4f,2.62f,0}),project({1.4f,2.62f,0}),muted,4);line(project({game->cranePose(game->draw(),game->lift()).x,2.62f,0}),hook,teal,3);ring(hook,gripRadius(),teal);auto a=project({.95f,.10f,0}),b=project({1.87f,.10f,0});line({a.x,a.y+4},{b.x,b.y+4},amber,2);if(w>=850){label(a.x,a.y-22,L"RECEIVER",amber);auto wall=project({.0f,1.04f,0});label(wall.x+8,wall.y-14,L"CLEARANCE",muted);}if(canDraw()){handle=hook;handleVisible=true;}label(18,105,L"RAIL / HOIST  |  kinematic actuator, flexible native suspension",muted);}
         if(counterweight()&&w>=850){
             auto loc=[&](Vec3 p,const wchar_t* n,COLORREF c){const auto s=project(p);label(s.x,s.y,n,c);};
@@ -376,7 +379,7 @@ struct View {
             if(f.result==Result::Missed){status=L"BREACH INCOMPLETE";advice=L"Latch may snap without enough stored tension to deliver stock. Retry.";}
             if(f.result==Result::Torn)advice=L"Unexpected collateral fracture. Retry.";
         }
-        if(crane()){status=f.result==Result::Seated?L"GANTRY TRANSFER COMPLETE":f.result==Result::Missed?L"RECEIVER MISSED":f.result==Result::Released?L"NATIVE LATCH RELEASE":game->craneBlocked()?L"CLEARANCE INTERLOCK":L"GANTRY / SUSPENDED LOAD";advice=L"Lift above the barrier; traverse, lower, then unlatch over the right deck.";}
+        if(crane()){status=f.result==Result::Seated?L"GANTRY TRANSFER COMPLETE":f.result==Result::Missed?L"RECEIVER MISSED":f.result==Result::Released?(game->craneRecovery()?L"RECOVERY SPRING RELEASE":L"NATIVE LATCH RELEASE"):game->craneBlocked()?L"CLEARANCE INTERLOCK":(game->craneRecovery()?(game->craneGrabbed()?L"RECOVERY JAW / NATIVE SPRING":L"RECOVERY JAW / EMPTY"):L"GANTRY / SUSPENDED LOAD");advice=f.result==Result::Seated?L"All original stock settled; R retries.":f.result==Result::Missed?L"U: recover in the same world; broken latches stay broken.":f.result==Result::Released?L"Allow the actual cargo to settle in the receiver.":game->craneRecovery()?(game->craneGrabbed()?L"Raise the recovered load above the wall, traverse and release.":L"Align jaw ring on original cargo; G grabs within reach."):L"Lift above the barrier; traverse, lower, then unlatch over the right deck.";}
         if(counterweight()){
             if(f.result==Result::Ready){status=L"READY / BALLAST HELD";advice=L"Lower teal support to let dense ballast turn the truss and raise the payload.";}
             if(f.result==Result::Drawing){status=L"NATIVE GRAVITY TRANSFER";advice=L"Compare actual payload height and ballast travel; assess when ready.";}
@@ -406,7 +409,7 @@ struct View {
         if(w>=640) label(w-210,10,std::wstring(camera==1?L"SIDE":camera==2?L"REVERSE":L"OBLIQUE")+L"  /  "+std::to_wstring(int(zoom*100))+L"%",muted);
         static constexpr const wchar_t* tabNames[]={L"1  Sling",L"2  Bridge",L"3  Transfer",L"4  Authored",L"5  Rebound",L"6  Cascade",L"7  Balance",L"8  Gantry"};
         for(int i=0;i<8;i++) button(l.tabs[i],tabNames[i],true,selectedTab==i);
-        label(18,75,crane()?L"A/D trolley, W/S hoist; or drag hook. Space unlatch. Raise before crossing.":counterweight()?L"Drag support down or W/S. M: fresh dense/light rig. Space: assess.":cascade()?L"A/D light gate; E/Q dense gate. Tab W/S. M: fresh rig. Space: assess.":rebound()?L"Drag latch left; S/Down preload, W/Up ease. Space releases. Shift fine.":transfer()?L"Drag the rings; A/D lift, E/Q lower. Tab selects W/S. Shift fine."
+        label(18,75,crane()?L"A/D trolley, W/S hoist or drag. Space release. U recover missed load; G catch.":counterweight()?L"Drag support down or W/S. M: fresh dense/light rig. Space: assess.":cascade()?L"A/D light gate; E/Q dense gate. Tab W/S. M: fresh rig. Space: assess.":rebound()?L"Drag latch left; S/Down preload, W/Up ease. Space releases. Shift fine.":transfer()?L"Drag the rings; A/D lift, E/Q lower. Tab selects W/S. Shift fine."
                     :bridge()?L"Drag teal ring right; W/S or arrows. Orange links form the seam. Shift fine."
                                :L"Drag teal ring down; W/S or arrows. Shift fine. Wheel zoom.",muted);
         solid({0,hudTop,w,h},RGB(23,31,37));
@@ -415,7 +418,7 @@ struct View {
         // Occupancy is not a success claim. The exact existing native acceptance
         // predicate and consecutive tick count remain authoritative.
         const auto cargoCount=std::to_wstring(game->cargoCount());
-        if(crane())label(18,hudTop+46,L"IN RECEIVER "+std::to_wstring(f.inside)+L"/"+cargoCount+L"  | clearance "+std::to_wstring(int(f.stockMinY[0]*100))+L" cm  | latches "+std::to_wstring(f.latchBroken)+L"/4",pale);
+        if(crane())label(18,hudTop+46,L"IN RECEIVER "+std::to_wstring(f.inside)+L"/"+cargoCount+L"  | clearance "+std::to_wstring(int(f.stockMinY[0]*100))+L" cm  | latches "+std::to_wstring(f.latchBroken)+L"/4"+(game->craneRecovery()?L"  | jaw "+std::to_wstring(game->craneGrabCount()):L""),pale);
         else if(counterweight())label(18,hudTop+46,L"PAYLOAD ABOVE 2m "+std::to_wstring(f.inside)+L"/"+cargoCount+L"  |  payload / ballast Y "+std::to_wstring(int(f.stockCenterY[0]*100))+L"/"+std::to_wstring(int(f.stockCenterY[1]*100))+L" cm",pale);
         else if(cascade())label(18,hudTop+46,L"UP ZONE "+std::to_wstring(f.upper[0])+L"/"+std::to_wstring(f.upper[1])+L"  |  LOW ZONE "+std::to_wstring(f.lower[0])+L"/"+std::to_wstring(f.lower[1])+L"  |  SEAM "+std::to_wstring(f.seamBroken)+L"/"+std::to_wstring(game->seamLinks())+L"  |  FLOOR BAND EVER "+std::to_wstring(f.floorEver[0]+f.floorEver[1]),pale);
         else if(rebound())label(18,hudTop+46,L"FUSES "+std::to_wstring(f.latchBroken)+L"/"+std::to_wstring(latchTotal)+L"  |  SEAM "+std::to_wstring(f.targetBroken)+L"/"+std::to_wstring(targetTotal)+L"  |  RECOVERY ZONE "+std::to_wstring(f.inside)+L"/"+cargoCount,pale);
@@ -808,7 +811,29 @@ int craneWitness(View& v,const std::filesystem::path& out){
  check(v.game->craneBlocked()&&v.game->draw()<.40f&&v.game->frame().inside==0,"low trolley cannot pass actual clearance barrier");
  v.key(VK_SPACE,true);tick(750);show("wrong-side release");capture(L"03-miss.bmp");
  check(v.game->frame().result==Result::Missed&&v.game->frame().latchBroken==4&&v.game->frame().inside==0&&v.game->stats().badParticles==0,"wrong-side latch opens physically, not a false delivery");
- v.key('R',true);tick(90);capture(L"04-reset.bmp");
+ // Same world: recover an irreversibly released load with the solver's spring grab.
+  auto missedParticles=v.game->particles();const auto missedLinks=v.game->brokenMask();
+ auto exactPose=[&](const auto& before,const auto& after){
+   if(before.size()!=after.size())return false;
+   for(size_t i=0;i<before.size();i++){const auto& a=before[i];const auto& b=after[i];
+     if(a.id!=b.id||a.source!=b.source||a.material!=b.material||a.radius!=b.radius||a.position.x!=b.position.x||a.position.y!=b.position.y||a.position.z!=b.position.z||a.velocity.x!=b.velocity.x||a.velocity.y!=b.velocity.y||a.velocity.z!=b.velocity.z)return false;
+   }return true;
+ };
+ v.key('U',true);check(v.game->craneRecovery()&&v.game->frame().broken==4&&exactPose(missedParticles,v.game->particles())&&missedLinks==v.game->brokenMask(),"recover opens exact failed state without repairing latches or relocating any grain");
+ v.key('G',true);check(!v.game->craneGrabbed()&&exactPose(missedParticles,v.game->particles()),"jaw cannot remotely grab from outside the cargo or alter any grain");
+ v.key(VK_SPACE,true);check(v.game->frame().result==Result::Drawing&&!v.game->craneGrabbed(),"empty recovery jaw cannot release");
+ v.key('D',true);tick(10);v.key('D',false);tick(35);
+ show("regrasp approach");v.key('G',true);
+ check(v.game->craneGrabbed()&&v.game->craneGrabCount()>0,"jaw grips actual original cargo within reach");
+ auto gripCount=v.game->craneGrabCount();std::printf("native jaw candidates=%u\n",gripCount);v.key('G',true);check(v.game->craneGrabbed()&&v.game->craneGrabCount()==gripCount,"repeat catch retains existing native grip");
+ capture(L"12-jaw-grabbed.bmp");check(v.beginDrag(v.handle.x,v.handle.y),"direct drag can control the same recovery hoist");v.moveDrag(v.originX,v.originY-int(1.5f*v.scale+1));v.endDrag();tick(340);show("regrasp lift");capture(L"10-regrasp-lift.bmp");
+ check(v.game->craneGrabbed()&&v.game->frame().stockMinY[0]>1.10f&&v.game->frame().broken==4&&v.game->frame().originalFound==585,"native spring grip lifts original cargo clear while latches remain broken");
+ v.key('D',true);tick(150);v.key('D',false);tick(220);show("regrasp cross");
+ v.key('S',true);tick(140);v.key('S',false);tick(180);show("regrasp lower");
+ v.key(VK_SPACE,true);tick(750);show("regrasp delivered");capture(L"11-regrasp-delivered.bmp");
+ check(v.game->frame().result==Result::Seated&&v.game->frame().inside==585&&v.game->frame().broken==4&&v.game->stats().badParticles==0,"regrasp delivers all original cargo without reset");
+ v.key('U',true);check(v.game->frame().result==Result::Seated,"completed delivery cannot reopen");
+ v.key('R',true);tick(90);check(!v.game->craneRecovery()&&!v.game->craneGrabbed()&&v.game->frame().broken==0,"retry clears recovery controls and restores original rig");capture(L"04-reset.bmp");
  check(v.beginDrag(v.handle.x,v.handle.y),"direct manipulation selects same hook as embodied trolley");
  v.moveDrag(v.originX,v.originY-int(1.5f*v.scale+1));v.endDrag();tick(240);show("lift by drag");capture(L"05-lifted.bmp");
  check(v.game->lift()>.99f&&v.game->frame().stockMinY[0]>1.10f,"direct hook raises actual suspended original load above wall");
