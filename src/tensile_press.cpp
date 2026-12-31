@@ -37,7 +37,7 @@ void validateLiftworks(const RigRecipe& q){
     require(c.guardRows>=1&&c.guardRows<=18&&c.guardMask>=0&&c.guardMask<=3,"Invalid receiver guard layout");
     require(c.floorLayers>=1&&c.floorLayers<=4,"Invalid receiver floor layers");
     const auto& relay=q.liftRelay;
-    require(relay.mode>=0&&relay.mode<=4&&relay.width>=5&&relay.width<=17&&relay.height>=2&&relay.height<=12&&relay.dwellTicks>=1&&relay.dwellTicks<=120,"Invalid relay construction or link");
+    require(relay.mode>=0&&relay.mode<=5&&relay.width>=5&&relay.width<=17&&relay.height>=2&&relay.height<=12&&relay.dwellTicks>=1&&relay.dwellTicks<=120,"Invalid relay construction or link");
     require(!q.name.empty()&&q.name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_ .")==std::string::npos,"Invalid Liftworks name");
 }
 void validate(const RigRecipe& q){
@@ -363,10 +363,21 @@ bool liftRelaySettled(const RigRecipe& q,const Frame& f){
     const auto n=liftRelayCount(q);
     return n&&f.relayTripped&&f.relayTravel>=1.f&&f.relayFound==n&&f.relayLow==n&&f.relayCenterY<1.f&&f.relaySpeed<.18f;
 }
-bool liftFreeform(const RigRecipe& q){return q.interlock&&q.liftRelay.mode==4;}
+bool liftFreeform(const RigRecipe& q){return q.interlock&&(q.liftRelay.mode==4||q.liftRelay.mode==5);}
 bool liftPlatenArrived(const RigRecipe& q,const Frame& f){
     const auto n=liftPlatenCount(q);
     return n&&f.interlockTripped&&f.interlockFound==n&&f.interlockLow>=(n+3)/4;
+}
+bool liftRelayArrived(const RigRecipe& q,const Frame& f){
+    const auto n=liftRelayCount(q);
+    return n&&f.relayTripped&&f.relayFound==n&&f.relayLow>=(n+3)/4;
+}
+void updateLiftReverseLatch(const RigRecipe& q,Frame& f){
+    if(q.liftRelay.mode!=5||f.interlockTripped)return;
+    if(f.result!=Result::Released||f.broken||!liftRelayArrived(q,f)){
+        f.interlockSensorTicks=0;return;
+    }
+    if(++f.interlockSensorTicks>=q.liftRelay.dwellTicks)f.interlockTripped=true;
 }
 bool commandLiftDrop(const RigRecipe& q,Frame& f,unsigned module){
     if(!liftFreeform(q)||module>1) return false;
@@ -383,7 +394,7 @@ void updateLiftRelayLatch(const RigRecipe& q,Frame& f){
     if(++f.relaySensorTicks>=q.liftRelay.dwellTicks)f.relayTripped=true;
 }
 float advanceLiftRelayTravel(const RigRecipe& q,const Frame& f){
-    return (q.liftRelay.mode==1||q.liftRelay.mode==3||q.liftRelay.mode==4)&&f.relayTripped?std::min(1.f,f.relayTravel+1.f/75.f):f.relayTravel;
+    return (q.liftRelay.mode==1||q.liftRelay.mode==3||liftFreeform(q))&&f.relayTripped?std::min(1.f,f.relayTravel+1.f/75.f):f.relayTravel;
 }
 bool liftSensorQualified(const RigRecipe& q,const Frame& f,float draw,uint32_t cargoCount){
     const auto a=q.interlock?q.liftSensor:LiftSensorRecipe{};
@@ -701,7 +712,8 @@ void SlingPress::advanceCounterweight(){
     // Lowering the support itself does not move either stock directly.
     frame_.restQualified=liftSensorQualified(recipe_,frame_,draw_,cargoCount_);
     if(recipe_.interlock){
-        updateLiftSensorLatch(recipe_.liftSensor,frame_,frame_.restQualified);
+        if(recipe_.liftRelay.mode==5)updateLiftReverseLatch(recipe_,frame_);
+        else updateLiftSensorLatch(recipe_.liftSensor,frame_,frame_.restQualified);
         frame_.restQualified=frame_.restQualified&&liftPlatenSettled(recipe_,frame_);
         if(recipe_.liftRelay.mode){updateLiftRelayLatch(recipe_,frame_);frame_.restQualified=frame_.restQualified&&liftRelaySettled(recipe_,frame_);}
     }

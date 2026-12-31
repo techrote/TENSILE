@@ -24,7 +24,7 @@ struct LiftConstructionRecipe {
     bool retainer=false; // optional upper pinned guide; the moving shelf clears below it
     int floorLayers=1; // support stock below the authored top floor plane
 };
-// Optional second physical drop module; mode 0 absent, 1 rest-linked, 2 isolated, 3 arrival-linked, 4 unscored playground.
+// Optional second physical drop module; mode 0 absent, 1 rest-linked, 2 isolated, 3 arrival-linked, 4 unscored forward playground, 5 unscored reverse playground.
 struct LiftRelayRecipe {
     int mode=0, width=17, height=10;
     uint32_t dwellTicks=25;
@@ -99,6 +99,8 @@ uint32_t liftRelayCount(const RigRecipe&);
 bool liftRelaySettled(const RigRecipe&,const Frame&);
 bool liftFreeform(const RigRecipe&);
 bool liftPlatenArrived(const RigRecipe&,const Frame&);
+bool liftRelayArrived(const RigRecipe&,const Frame&);
+void updateLiftReverseLatch(const RigRecipe&,Frame&);
 bool commandLiftDrop(const RigRecipe&,Frame&,unsigned module);
 void updateLiftRelayLatch(const RigRecipe&,Frame&);
 float advanceLiftRelayTravel(const RigRecipe&,const Frame&);

@@ -300,7 +300,37 @@ int main(int argc,char** argv) try {
     const auto freeEncoded=workshop.encoded();{std::ofstream out(file);out<<freeEncoded;}
     auto freeReopen=loadRecipe(file);std::filesystem::remove(file);require(liftFreeform(freeReopen)&&encodeLiftworksRecipe(freeReopen)==freeEncoded,"playground recipe persists");
     std::cout<<"Arrival / freeform: exact physical stocks, early threshold, census/dwell negatives, manual overrides, arming and save roundtrip passed.\n";
-    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay 5 17 10 25\n");
+    auto reverse=freeform;reverse.liftRelay.mode=5;
+    workshop.replace(freeform);
+    require(workshop.adjust(LiftField::RelayMode,1)&&workshop.recipe().liftRelay.mode==5
+        &&workshop.preview().source==ls.source&&workshop.preview().phase==ls.phase
+        &&workshop.preview().links.size()==ls.links.size(),"reverse wiring preserves physical stock");
+    Frame rev{};rev.relayFound=liftRelayCount(reverse);rev.relayLow=rev.relayFound;
+    for(int i=0;i<30;++i)updateLiftReverseLatch(reverse,rev);
+    require(!rev.interlockTripped&&!rev.interlockSensorTicks,"reverse link requires arming and source command");
+    rev.result=Result::Released;
+    for(int i=0;i<30;++i)updateLiftReverseLatch(reverse,rev);
+    require(!rev.interlockTripped,"unreleased B stock cannot fire A");
+    require(commandLiftDrop(reverse,rev,1)&&advanceLiftRelayTravel(reverse,rev)>0,"B manual command moves its own shelf");
+    rev.relayLow=(rev.relayFound+3)/4-1;
+    for(int i=0;i<30;++i)updateLiftReverseLatch(reverse,rev);
+    require(!rev.interlockTripped&&!rev.interlockSensorTicks,"reverse link refuses below-quarter B arrival");
+    ++rev.relayLow;
+    for(int i=0;i<24;++i)updateLiftReverseLatch(reverse,rev);
+    require(!rev.interlockTripped&&rev.interlockSensorTicks==24,"reverse link observes full authored dwell");
+    --rev.relayFound;updateLiftReverseLatch(reverse,rev);
+    require(!rev.interlockSensorTicks,"reverse link rejects incomplete B census");
+    ++rev.relayFound;rev.broken=1;updateLiftReverseLatch(reverse,rev);
+    require(!rev.interlockSensorTicks,"reverse link rejects fractured stock");
+    rev.broken=0;
+    for(int i=0;i<25;++i)updateLiftReverseLatch(reverse,rev);
+    require(rev.interlockTripped&&!rev.interlockManual&&advanceShelfTravel(reverse.liftSensor,rev)>0
+         &&!liftRelaySettled(reverse,rev),"reverse sensor trips A without lever qualification or settled B");
+    const auto reverseEncoded=workshop.encoded();{std::ofstream out(file);out<<reverseEncoded;}
+    auto reverseReopen=loadRecipe(file);std::filesystem::remove(file);
+    require(liftFreeform(reverseReopen)&&encodeLiftworksRecipe(reverseReopen)==reverseEncoded,"reverse wiring roundtrips");
+    std::cout<<"Reverse freeform: native scene identity, armed B-arrival -> A, missing census/fracture/dwell negatives and save roundtrip passed.\n";
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay 6 17 10 25\n");
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay 1 18 10 25\n");
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay 1 17 10 0\n");
     invalidRecipe(bad,"tensile 1\ntemplate workshop\nrelay 1 17 10 25\n");
