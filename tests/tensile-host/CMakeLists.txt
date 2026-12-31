@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.20)
+project(TensileHost LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+add_executable(tensile-host-contract contract.cpp ../../src/tensile_press.cpp)
+target_compile_definitions(tensile-host-contract PRIVATE TENSILE_RECIPE_ONLY)
+target_include_directories(tensile-host-contract PRIVATE ../../src)
+enable_testing()
+add_test(NAME tensile-host-contract COMMAND tensile-host-contract "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tensile/dual-net.tensile")
+

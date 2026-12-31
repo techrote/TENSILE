@@ -1,14 +1,21 @@
 # TENSILE
 
-**Stretch the machine until it works.** TENSILE is a planned native 3D puzzle game about grabbing and deforming real cloth, elastic stock and brittle joins to get awkward cargo through compact industrial machinery. A cloth sling can carry a load, throw it, or tear and drop it depending on what the player actually does.
+**Stretch the machine until it works — or let it tear spectacularly.** TENSILE is a mechanics-first native 3D game about grabbing and deforming real cloth, elastic stock and brittle joins. Its next epic combines elaborate authored elastic-machine puzzles, high-energy chaotic contraptions, direct manipulation and in-world crane/robot control, plus player construction and simulation at substantially larger active physical stock counts. The existing three chambers remain independently playable.
 
-**Status:** engine source and design kickoff only. The current executable is the unchanged Granularity VFX editor, not a playable TENSILE game.
+**Status:** seven native playable chambers: Sling Press, Fracture Bridge, Twin-Grip Transfer, Twin-Net Catchworks, Rebound Breach Hall, Cascade Loadworks and Balanceworks. The separate `tensile-play` executable uses the imported CUDA solver; the original Granularity editor is unchanged. The game loop, native input action handler and actual offscreen preview are verified on a Turing GPU; foreground manual play and Vulkan remain pending.
 
-- [Game design and implementation roadmap](docs/TENSILE-PLAN.md)
+- [Current multistage epic and recurring implementation guide](docs/TENSILE-EPIC.md)
+- [Original prototype design and implementation plan](docs/TENSILE-PLAN.md)
 - [Windows build and verification](docs/TENSILE-BUILD.md)
 - [Development journal](docs/TENSILE-JOURNAL.md)
 - [Original Granularity README at the imported source revision](https://github.com/techrote/Granularity-Hyper/blob/cbdf62260417525539e553c23d2a40378c68aca9/README.md) and [artist guide](docs/START.md)
 
 The first playable target is **The Sling Press**: pick up a sealed payload in a woven sling, draw the sling past a narrow obstruction, and release the payload into a catcher. Win only when the physical payload seats; a torn sling or overshot throw is a real failure with a fast retry. Stretch, release and force transmission should be understandable just by looking at the rig.
 
+The second chamber, **Fracture Bridge**, reverses the rule: pull the bridge sideways until its weak orange joint physically tears, dropping the original cargo into the low catch basin. The stronger mesh must remain intact. Press 1/2/3 to switch chambers; each resets to its authored start.
+
+**Twin-Grip Transfer** is a non-destructive tension puzzle. Lift the amber end first, then lower the teal end to build a continuous downhill cloth ramp and convey cargo into the lower catcher. Each grip is independently driven by drag or Tab-selected keyboard input. Either grip alone fails; both together can seat the entire sealed payload without breaking a single link. A/D and E/Q independently drive both grips together; U reopens an intact missed transfer without resetting the physical state. X toggles a view-only receiver cutaway in all three chambers.
+
 Based on [Granularity by msa206](https://github.com/msa206/Granularity), via [Granularity-Hyper](https://github.com/techrote/Granularity-Hyper), preserving the original Git history and [GPL-3.0-only license](LICENSE), [limited linking permission](LICENSING.md) and [third-party notices](THIRD_PARTY.txt). Inherited example assets have their own [CC0 notice](examples/CC0-1.0.txt).
+
+Select **7 Balance** for the gravity-powered truss: lower a real support so dense ballast turns a pinned native lever and raises fastened cargo. Compare light ballast using M; only actual stock height and rest dwell qualify. Other chambers remain independently playable. See the build guide for the complete controls and native witnesses.

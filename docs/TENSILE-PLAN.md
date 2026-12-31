@@ -1,4 +1,6 @@
-# TENSILE: design and implementation plan
+# TENSILE: original prototype design and implementation plan
+
+**Continuation:** owner-approved [TENSILE multistage contraption epic](TENSILE-EPIC.md) supersedes the original limited chamber scope. Retain this document as the baseline design and evidence boundary, not a reason to restrict the expansion.
 
 ## What the player does
 

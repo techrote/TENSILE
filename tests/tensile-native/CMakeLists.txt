@@ -1,0 +1,36 @@
+cmake_minimum_required(VERSION 3.29)
+project(TensileNative LANGUAGES CXX CUDA)
+set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CUDA_STANDARD 20)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+find_package(CUDAToolkit REQUIRED)
+set(SRC "../../src")
+add_library(tensile-core STATIC ${SRC}/tensile_press.cpp ${SRC}/sim.cu ${SRC}/scene.cpp ${SRC}/fatal.cpp)
+target_compile_options(tensile-core PRIVATE $<$<COMPILE_LANGUAGE:CUDA>:-use_fast_math -Xcompiler=/Zc:preprocessor -Xcompiler=/EHsc>)
+target_link_libraries(tensile-core PUBLIC CUDA::cudart_static)
+add_executable(tensile-witness ${SRC}/tensile_witness.cpp)
+target_link_libraries(tensile-witness PRIVATE tensile-core)
+add_executable(tensile-play WIN32 ${SRC}/tensile_view.cpp)
+target_link_libraries(tensile-play PRIVATE tensile-core gdi32 user32 shell32)
+enable_testing()
+add_test(NAME native-sling-press COMMAND tensile-witness)
+set_tests_properties(native-sling-press PROPERTIES LABELS GPU)
+
+add_test(NAME native-sling-view COMMAND tensile-play --witness "${CMAKE_CURRENT_BINARY_DIR}/sling-view-witness")
+set_tests_properties(native-sling-view PROPERTIES LABELS GPU)
+
+add_test(NAME native-twin-grip-transfer COMMAND tensile-witness --transfer-only)
+set_tests_properties(native-twin-grip-transfer PROPERTIES LABELS GPU)
+
+add_test(NAME native-authored-recipe COMMAND tensile-play --recipe-witness "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tensile/dual-net.tensile" "${CMAKE_CURRENT_BINARY_DIR}/authored-recipe-witness")
+set_tests_properties(native-authored-recipe PROPERTIES LABELS GPU)
+
+add_test(NAME native-rebound-breach COMMAND tensile-play --rebound-witness "${CMAKE_CURRENT_BINARY_DIR}/rebound-witness")
+set_tests_properties(native-rebound-breach PROPERTIES LABELS GPU)
+
+add_test(NAME native-cascade-loadworks COMMAND tensile-play --cascade-witness "${CMAKE_CURRENT_BINARY_DIR}/cascade-witness")
+set_tests_properties(native-cascade-loadworks PROPERTIES LABELS GPU)
+
+add_test(NAME native-counterweight-balanceworks COMMAND tensile-play --counterweight-witness "${CMAKE_CURRENT_BINARY_DIR}/counterweight-witness")
+set_tests_properties(native-counterweight-balanceworks PROPERTIES LABELS GPU)

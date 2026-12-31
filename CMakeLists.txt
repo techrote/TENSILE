@@ -72,6 +72,12 @@ else()
 endif()
 target_include_directories(sim PUBLIC src)
 
+if(WIN32)
+  # Separate game entry: the stock editor and its arguments stay unchanged.
+  add_executable(tensile-play WIN32 src/tensile_view.cpp src/tensile_press.cpp)
+  target_link_libraries(tensile-play PRIVATE sim gdi32 user32 shell32)
+endif()
+
 add_executable(sand-bench src/bench.cpp)
 target_link_libraries(sand-bench PRIVATE sim)
 
