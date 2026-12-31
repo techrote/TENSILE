@@ -1170,6 +1170,37 @@ int freeformWorkshopWitness(View& v,const std::filesystem::path& out){
     tick(1000);f=v.game->frame();check(f.result==Result::Released&&!f.settleTicks&&!f.restQualified&&!v.game->stats().badParticles,"playground continues beyond prior score timeout");
     check(v.capture(out/L"03-both-delivered-unscored.bmp"),"unscored pair capture");
     v.key('R',true);f=v.game->frame();check(!f.relayManual&&!f.interlockManual&&!f.relayTripped&&!f.interlockTripped&&f.relayLow==0&&f.interlockLow==0,"reset clears manual state and restores held stock");
+    // Independent forward auto-link witness; the original manual sequence
+    // above does not by itself exercise the armed A-arrival threshold.
+    check(click(workshopButton(w))&&v.workshop.has_value(),"reopen exact forward playground for shorter dwell");
+    for(int i=0;i<4;++i)check(click(layout.minus[int(LiftField::RelayDwell)]),"edit authored arrival dwell");
+    check(v.workshop->recipe().liftRelay.mode==4&&v.workshop->recipe().liftRelay.dwellTicks==5,"forward five-tick dwell changes wiring only");
+    check(click(layout.apply),"apply same stock with shorter dwell");
+    tick(70);v.key('J',true);tick(410);f=v.game->frame();
+    const auto aCount=tensile::liftPlatenCount(v.game->recipe());
+    const auto bCount=tensile::liftRelayCount(v.game->recipe());
+    check(f.interlockManual&&f.interlockFound==aCount&&f.interlockLow==aCount&&!f.relayTripped&&!f.relayLow,
+        "unarmed A arrival physically holds B");
+    check(v.capture(out/L"04-A-arrived-B-held.bmp"),"forward held control capture");
+    v.key('R',true);v.key(VK_SPACE,true);v.key('J',true);
+    int arrival=-1,trip=-1,firstB=-1;unsigned tripA=0,tripFound=0;bool early=false;
+    for(int t=0;t<650;++t){v.step();f=v.game->frame();
+        const bool observed=tensile::liftPlatenArrived(v.game->recipe(),f);
+        if(arrival<0&&observed)arrival=t;
+        if(arrival<0&&f.relayTripped)early=true;
+        if(trip<0&&f.relayTripped){trip=t;tripA=f.interlockLow;tripFound=f.interlockFound;
+            check(observed&&!f.relayManual,"B trips on observed A arrival");
+            check(v.capture(out/L"05-forward-trigger.bmp"),"forward trigger capture");}
+        if(firstB<0&&f.relayLow)firstB=t;
+    }
+    std::printf("forward arrival=%d trip=%d B_entry=%d A_at_trip=%u census=%u quarter=%u A=%u B=%u support=%.3f bad=%u broken=%u\n",
+        arrival,trip,firstB,tripA,tripFound,(aCount+3)/4,f.interlockLow,f.relayLow,v.game->draw(),v.game->stats().badParticles,f.broken);
+    check(!early&&arrival>=0&&trip>=arrival+int(v.game->recipe().liftRelay.dwellTicks)-1&&firstB>trip&&tripFound==aCount&&tripA>=(aCount+3)/4&&tripA<aCount,
+        "actual partial-stock quarter threshold and five-tick consecutive dwell");
+    check(f.interlockFound==aCount&&f.interlockLow==aCount&&f.relayFound==bCount&&f.relayLow==bCount&&v.game->draw()==0.f
+        &&f.result==Result::Released&&!f.broken&&!v.game->stats().badParticles,"forward relay delivers both original stocks unscored with lever held");
+    check(v.capture(out/L"06-both-stocks-forward.bmp"),"forward result capture");
+    v.key('R',true);f=v.game->frame();check(!f.relayTripped&&!f.interlockTripped&&!f.relayLow&&!f.interlockLow,"forward reset restores held stocks");
     return ok?0:1;
 }
 int reverseWorkshopWitness(View& v,const std::filesystem::path& out){
