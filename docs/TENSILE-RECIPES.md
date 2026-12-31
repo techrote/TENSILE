@@ -52,8 +52,10 @@ Lower the lever support with drag or S, let the native load settle, then Space t
 | ballast | dense or light (existing real native mass presets) |
 | sensor | all payload Y must exceed (m), payload centroid Y must exceed (m), ballast centroid Y must be below (m), maximum stock speed (m/s), 1–120 consecutive qualifying ticks |
 | shelf | positive horizontal travel up to 1.45 m (native box clearance), 30–240 nominal ticks |
+| platen | x/y/z linked stock counts (5–17 / 2–12 / 5–21), centred on original native shelf |
+| catcher | pinned floor height .20–1.15 m, 1–18 guard rows, left/right guard bitmask (0 none, 1 left, 2 right, 3 both) |
 
-Missing fields inherit the qualified E2 defaults (2.0, 2.40, 1.15, .18, 1; shelf 1.12, 45). Names, unknown/duplicate fields, inconsistent heights, non-finite values, motion outside the physical fixture, and out-of-range timing are rejected, not silently ignored. Only these fields are accepted for Liftworks. The fixed 20-tick final platen rest criterion, original stock census, physical bottom stop and linked geometry are unchanged: sensor trip is not success. A short shelf stroke or unreachable sensor criterion may deliberately make a creation fail. Save an edited text copy and reopen with --recipe; this is the first reusable authored sensor/actuator link, not an in-game arbitrary construction UI, arbitrary electrical circuit graph, runtime-state save, force-calibrated switch or motor.
+Missing fields inherit the qualified E2 defaults (2.0, 2.40, 1.15, .18, 1; shelf 1.12, 45). Names, unknown/duplicate fields, inconsistent heights, non-finite values, motion outside the physical fixture, and out-of-range timing are rejected, not silently ignored. Only these fields are accepted for Liftworks. The default stock and physical catcher geometry remain unchanged. Optional construction fields generate actual modified particles/links. The 20-tick final rest criterion remains, but stock census and altitude envelope now follow authored geometry; grains below the pinned floor do not qualify. Sensor trip is not success. A short shelf stroke or unreachable sensor criterion may deliberately make a creation fail. Save an edited text copy and reopen with --recipe; this is the first reusable authored sensor/actuator link, not an in-game arbitrary construction UI, arbitrary electrical circuit graph, runtime-state save, force-calibrated switch or motor.
 
 Source provides a canonical lossless Liftworks text encoder (`encodeLiftworksRecipe`) used by the CPU save/reopen contract. The targeted future physical witness is:
 
@@ -62,3 +64,9 @@ tensile-witness.exe interlock-recipe examples/tensile/liftworks-delayed.tensile 
 ```
 
 This command checks actual delayed drop versus held stock and reset when run on a native solver. It has been syntax-checked but **not yet executed** on the GPU. CPU geometry and actual shared controller checks passed, including exact geometry/link equivalence, delayed and held decisions, interrupted dwell, incomplete or moving stock, one-way latch, and canonical save/reopen. Existing native E2 evidence is not a claim that the new authored variant has physically completed.
+
+## F1 — editable construction: raised catch
+
+Load `--recipe examples/tensile/liftworks-raised.tensile` using the existing Authored tab. Its 17×6×17 linked stock contains 1,734 real grains, and the .78 m pinned floor has two 14-row guides. Edit `platen` or `catcher` in a copied file, save, and reopen. For example, `catcher .78 14 1` omits 322 actual right-side pinned guide grains; mask 0 omits both sets. The shelf and lever keep their physical identities. M changes only ballast, R restores currently loaded initial construction, and the denominator tracks the authored stock count. No in-game graphical construction editor or arbitrary part graph yet.
+
+`tensile-witness.exe interlock-recipe examples/tensile/liftworks-raised.tensile examples/tensile/liftworks-raised-held.tensile` is the staged native positive/held contrast. GPU execution is outstanding. CPU production scene generation, strict parser, save/reopen and floor-relative goal controls passed, not dynamic contact or human play.

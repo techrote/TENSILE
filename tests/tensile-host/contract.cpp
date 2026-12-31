@@ -95,10 +95,50 @@ int main(int argc,char** argv) try {
         for(size_t i=0;i<lock.pos.size();++i){auto a=lock.pos[i],b=other->pos[i];require(a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w,"authored sensor variants preserve native geometry");}
         for(size_t i=0;i<lock.links.size();++i){auto a=lock.links[i],b=other->links[i];require(a.a==b.a&&a.b==b.b&&a.rest==b.rest&&a.material==b.material,"authored sensor variants preserve actual native links");}
     }
+    // Actual construction, not a decorative occupancy target. The original lever
+    // and shelf stay fixed; a different linked block and pinned tray really exist.
+    auto raised=loadRecipe(exampleDir/"liftworks-raised.tensile");
+    auto raisedHeld=loadRecipe(exampleDir/"liftworks-raised-held.tensile");
+    sceneContract(raised,1470,3696);sceneContract(raisedHeld,1470,3696);
+    auto raisedScene=buildRigScene(raised),heldScene=buildRigScene(raisedHeld);
+    const auto raisedCount=liftPlatenCount(raised);
+    require(raisedCount==1734&&stock(raisedScene,4)==raisedCount&&stock(heldScene,4)==raisedCount,"edited linked platen stock");
+    require(raisedScene.pos.size()==lock.pos.size()-2280+raisedCount&&raisedScene.links.size()!=lock.links.size(),"edited stock changes native geometry and links");
+    require(raisedScene.pos.size()==heldScene.pos.size()&&raisedScene.links.size()==heldScene.links.size()&&raisedScene.phase==heldScene.phase&&raisedScene.source==heldScene.source,"raised sensor contrast retains exact construction");
+    for(size_t i=0;i<raisedScene.pos.size();++i){auto a=raisedScene.pos[i],b=heldScene.pos[i];require(a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w,"matched raised geometry");}
+    for(size_t i=0;i<raisedScene.links.size();++i){auto a=raisedScene.links[i],b=heldScene.links[i];require(a.a==b.a&&a.b==b.b&&a.rest==b.rest&&a.material==b.material,"matched raised topology");}
+    // All original lever geometry/link records preceding the new authored annex
+    // are unchanged; the same original two linked stocks survive exactly.
+    const auto leverEnd=18228u;
+    for(size_t i=0;i<leverEnd;++i){auto a=lock.pos[i],b=raisedScene.pos[i];require(a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w&&lock.phase[i]==raisedScene.phase[i]&&lock.source[i]==raisedScene.source[i],"original lever unchanged");}
+    auto openTray=raised;openTray.liftConstruction.guardMask=0;openTray.liftConstruction.guardRows=8;
+    auto noGuard=buildRigScene(openTray);
+    require(raisedScene.pos.size()-noGuard.pos.size()==2*23*14&&raisedScene.links.size()==noGuard.links.size(),"removing guides removes 644 physical pinned particles, not just their visuals");
+    auto halfTray=raised;halfTray.liftConstruction.guardMask=1;
+    auto oneGuard=buildRigScene(halfTray);
+    require(raisedScene.pos.size()-oneGuard.pos.size()==23*14,"one independently omitted guard");
+    unsigned floorCells=0;
+    for(size_t i=leverEnd;i<raisedScene.pos.size();++i){auto p=raisedScene.pos[i];if(p.y==raised.liftConstruction.floorY&&(raisedScene.phase[i]&kFlagPinned))++floorCells;}
+    require(floorCells==19*23,"raised floor is real pinned stock");
+    require(liftPlatenInReceiver(raised,{3.2f,.96f,0})&&!liftPlatenInReceiver(raised,{3.2f,.55f,0})&&
+            !liftPlatenInReceiver(raised,{3.8f,.96f,0})&&!liftPlatenInReceiver(raised,{3.2f,1.80f,0}),"goal follows actual floor, refuses misplaced and falling stock");
+    Frame rest;rest.interlockTripped=true;rest.interlockTravel=1;rest.interlockFound=rest.interlockLow=raisedCount;
+    rest.interlockCenterY=1.12f;rest.interlockSpeed=.10f;
+    require(liftPlatenSettled(raised,rest),"edited stock count and shifted rest envelope");
+    --rest.interlockLow;require(!liftPlatenSettled(raised,rest),"one lost stock fails goal");
+    ++rest.interlockLow;rest.interlockFound=2280;require(!liftPlatenSettled(raised,rest),"old stock count cannot accidentally pass");
+    rest.interlockFound=raisedCount;rest.interlockSpeed=.18f;require(!liftPlatenSettled(raised,rest),"moving stock fails");
     const auto saved=std::filesystem::current_path()/"roundtrip-liftworks.tensile";
     {std::ofstream out(saved);out<<encodeLiftworksRecipe(delayed);require(bool(out),"write Liftworks recipe");}
     auto restored=loadRecipe(saved);std::filesystem::remove(saved);
     require(encodeLiftworksRecipe(delayed)==encodeLiftworksRecipe(restored),"canonical authored recipe save and reopen");
+    {std::ofstream out(saved);out<<encodeLiftworksRecipe(raised);require(bool(out),"write constructed recipe");}
+    restored=loadRecipe(saved);std::filesystem::remove(saved);
+    require(encodeLiftworksRecipe(raised)==encodeLiftworksRecipe(restored),"physical construction canonical save/reopen");
+    auto reopened=buildRigScene(restored);
+    require(reopened.pos.size()==raisedScene.pos.size()&&reopened.links.size()==raisedScene.links.size()&&reopened.phase==raisedScene.phase&&reopened.source==raisedScene.source&&reopened.groupStart==raisedScene.groupStart,"reopened scene matches construction");
+    for(size_t i=0;i<reopened.pos.size();++i){auto a=reopened.pos[i],b=raisedScene.pos[i];require(a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w,"reopened exact geometry");}
+    for(size_t i=0;i<reopened.links.size();++i){auto a=reopened.links[i],b=raisedScene.links[i];require(a.a==b.a&&a.b==b.b&&a.rest==b.rest&&a.material==b.material,"reopened exact linked geometry");}
     Frame witness;witness.stockFound={1470,3696};witness.stockMinY[0]=2.256f;
     witness.cargo.y=2.513f;witness.stockCenterY[1]=.926f;witness.speed=.075f;witness.inside=1470;
     // Representative prior native observation envelope, not a freshly simulated output.
@@ -145,6 +185,14 @@ int main(int argc,char** argv) try {
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\ncloth 50 30 0 0\n");
     invalidRecipe(bad,"tensile 1\ntemplate workshop\nshelf 1.0 75\n");
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\nballast dense\nballast light\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nplaten 19 5 19\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nplaten 5 0 19\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\ncatcher 1.8 14 3\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\ncatcher .5 50 3\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\ncatcher .5 14 4\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nplaten 10 4 10\nplaten 15 8 19\n");
+    invalidRecipe(bad,"tensile 1\ntemplate workshop\nplaten 10 4 10\n");
+    std::cout<<"Constructed raised tray, independent guide removal, exact linked reopen, changed stock census and goal negatives passed.\n";
     std::cout<<"Liftworks authored save/reopen, exact linked geometry, delayed and held observation criteria, interrupted dwell, latched travel and strict variants passed.\n";
     std::cout<<"TENSILE production scene/recipe CPU contracts passed; solver and gameplay NOT executed.\n";
     return 0;

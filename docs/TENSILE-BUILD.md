@@ -134,3 +134,7 @@ Select 7 Balance and M twice from dense Balanceworks. Lower the support with dra
 ### E3 — Authored Liftworks linkage
 
 Use the same native executable with `--recipe examples/tensile/liftworks-delayed.tensile` or the high-threshold held comparator `examples/tensile/liftworks-held.tensile`. The Authored tab now accepts these bounded templates; M compares ballast in a fresh version of the same authored rig. The visible countdown reads actual consecutive assessed sensor ticks; shelf travel and platen occupancy remain separate. See [the Liftworks grammar](TENSILE-RECIPES.md#liftworks-sensor-relay-authored-v1). The new native witness command `tensile-witness interlock-recipe <delayed-file> <held-file>` is ready for DevRig qualification; it has only been syntax checked here. The CPU contract tests round-trip save/reopen and uses production sensor logic with measured-state examples; it does not claim solver/GUI runtime.
+
+### F1 — Raised catch construction
+
+Load `--recipe examples/tensile/liftworks-raised.tensile` for physically different stock and support. Edit a copied recipe's `platen 17 6 17` and `catcher .78 14 3`, reopen it, then operate/reset the same native mechanism. Guard mask 1 or 2 keeps that physical guard; 0 removes both. See TENSILE-RECIPES.md for validation. Both E3 and F1 authored native CTests are registered but neither supplied authored pair has native or interactive Windows qualification yet.

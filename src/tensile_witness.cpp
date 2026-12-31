@@ -13,11 +13,11 @@ int main(int argc,char** argv) try {
         for(int mode:{0,1}){
             auto q=loadRecipe(argv[2+mode]);
             if(q.kind!=Chamber::Counterweight||!q.interlock)return 2;
-            SlingPress g(q);int trigger=-1,drop=-1;
+            SlingPress g(q);const auto count=liftPlatenCount(q);int trigger=-1,drop=-1;
             for(int t=0;t<70;++t)g.advance();
             g.setDraw(1.f);for(int t=0;t<270;++t)g.advance();
             auto f=g.frame();
-            ok &= !f.interlockTripped&&f.interlockTravel==0&&f.interlockSensorTicks==0&&f.interlockFound==2280;
+            ok &= !f.interlockTripped&&f.interlockTravel==0&&f.interlockSensorTicks==0&&f.interlockFound==count;
             g.release();
             for(int t=0;t<730;++t){
                 g.advance();f=g.frame();
@@ -29,10 +29,10 @@ int main(int argc,char** argv) try {
                 }
                 if(int(f.result)>=int(Result::Seated))break;
             }
-            ok &= g.stats().badParticles==0&&f.broken==0&&f.interlockFound==2280;
-            ok &= mode==0?(f.result==Result::Seated&&trigger>=int(q.liftSensor.dwellTicks)-1&&drop>trigger&&f.interlockLow==2280):(f.result==Result::Missed&&trigger<0&&drop<0&&f.interlockTravel==0);
+            ok &= g.stats().badParticles==0&&f.broken==0&&f.interlockFound==count;
+            ok &= mode==0?(f.result==Result::Seated&&trigger>=int(q.liftSensor.dwellTicks)-1&&drop>trigger&&f.interlockLow==count):(f.result==Result::Missed&&trigger<0&&drop<0&&f.interlockTravel==0);
             g.reset();f=g.frame();
-            ok &= f.result==Result::Ready&&!f.interlockTripped&&f.interlockTravel==0&&f.interlockSensorTicks==0&&f.interlockFound==2280;
+            ok &= f.result==Result::Ready&&!f.interlockTripped&&f.interlockTravel==0&&f.interlockSensorTicks==0&&f.interlockFound==count;
         }
         return ok?0:1;
     }
