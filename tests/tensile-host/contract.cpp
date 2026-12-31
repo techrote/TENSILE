@@ -82,6 +82,51 @@ int main(int argc,char** argv) try {
     auto lock=buildRigScene(counterweightRecipe(false,true)),lockLight=buildRigScene(counterweightRecipe(true,true));
     require(lock.pos.size()==22026&&lock.links.size()==217493&&stock(lock,4)==2280&&lock.grips.size()==2,"native interlock topology");
     require(lock.pos.size()==lockLight.pos.size()&&lock.links.size()==lockLight.links.size()&&lock.phase==lockLight.phase&&lock.source==lockLight.source&&lock.groupStart==lockLight.groupStart&&lock.mat[2].density>lockLight.mat[2].density,"interlock matched control topology");
+
+    const auto exampleDir=std::filesystem::path(argv[1]).parent_path();
+    auto delayed=loadRecipe(exampleDir/"liftworks-delayed.tensile");
+    auto blockedRecipe=loadRecipe(exampleDir/"liftworks-held.tensile");
+    require(delayed.interlock&&!delayed.lightCounterweight&&delayed.liftSensor.dwellTicks==45&&delayed.liftSensor.shelfTicks==75,"delayed authored Liftworks parsed");
+    require(blockedRecipe.interlock&&blockedRecipe.liftSensor.payloadCenterY==3.30f,"held authored Liftworks parsed");
+    sceneContract(delayed,1470,3696);sceneContract(blockedRecipe,1470,3696);
+    auto authoredLock=buildRigScene(delayed),authoredHeld=buildRigScene(blockedRecipe);
+    for(const auto& other:{&authoredLock,&authoredHeld}){
+        require(other->pos.size()==lock.pos.size()&&other->links.size()==lock.links.size()&&other->source==lock.source&&other->phase==lock.phase&&other->groupStart==lock.groupStart,"authored sensor variants preserve exact native topology");
+        for(size_t i=0;i<lock.pos.size();++i){auto a=lock.pos[i],b=other->pos[i];require(a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w,"authored sensor variants preserve native geometry");}
+        for(size_t i=0;i<lock.links.size();++i){auto a=lock.links[i],b=other->links[i];require(a.a==b.a&&a.b==b.b&&a.rest==b.rest&&a.material==b.material,"authored sensor variants preserve actual native links");}
+    }
+    const auto saved=std::filesystem::current_path()/"roundtrip-liftworks.tensile";
+    {std::ofstream out(saved);out<<encodeLiftworksRecipe(delayed);require(bool(out),"write Liftworks recipe");}
+    auto restored=loadRecipe(saved);std::filesystem::remove(saved);
+    require(encodeLiftworksRecipe(delayed)==encodeLiftworksRecipe(restored),"canonical authored recipe save and reopen");
+    Frame witness;witness.stockFound={1470,3696};witness.stockMinY[0]=2.256f;
+    witness.cargo.y=2.513f;witness.stockCenterY[1]=.926f;witness.speed=.075f;witness.inside=1470;
+    // Representative prior native observation envelope, not a freshly simulated output.
+    require(liftSensorQualified(counterweightRecipe(false,true),witness,1,1470),"default sensor preserves prior qualified envelope");
+    require(liftSensorQualified(delayed,witness,1,1470)&&!liftSensorQualified(blockedRecipe,witness,1,1470),"edited threshold changes physical observation decision");
+    require(!liftSensorQualified(delayed,witness,.80f,1470),"support movement alone is not a lift");
+    auto incomplete=witness;--incomplete.stockFound[0];require(!liftSensorQualified(delayed,incomplete,1,1470),"missing original stock cannot qualify");
+    incomplete=witness;incomplete.speed=.18f;require(!liftSensorQualified(delayed,incomplete,1,1470),"moving stock cannot qualify");
+    incomplete=witness;incomplete.broken=1;require(!liftSensorQualified(delayed,incomplete,1,1470),"broken lever cannot qualify");
+    incomplete=witness;incomplete.stockMinY[0]=2.f;require(!liftSensorQualified(delayed,incomplete,1,1470),"one low payload grain cannot qualify");
+    auto defaultFrame=witness;defaultFrame.result=Result::Released;
+    updateLiftSensorLatch(counterweightRecipe(false,true).liftSensor,defaultFrame,true);
+    require(defaultFrame.interlockTripped&&defaultFrame.interlockSensorTicks==1,"legacy one-tick latch unchanged");
+    for(int t=0;t<80;++t)updateLiftSensorLatch(delayed.liftSensor,witness,true);
+    require(!witness.interlockTripped&&witness.interlockSensorTicks==0&&advanceShelfTravel(delayed.liftSensor,witness)==0,"unassessed lift never actuates");
+    witness.result=Result::Released;
+    for(int t=0;t<30;++t)updateLiftSensorLatch(delayed.liftSensor,witness,true);
+    updateLiftSensorLatch(delayed.liftSensor,witness,false);
+    require(witness.interlockSensorTicks==0&&!witness.interlockTripped,"dwell resets on interrupted physical observation");
+    for(int t=0;t<44;++t)updateLiftSensorLatch(delayed.liftSensor,witness,true);
+    require(!witness.interlockTripped&&witness.interlockSensorTicks==44&&advanceShelfTravel(delayed.liftSensor,witness)==0,"44/45 does not release shelf");
+    updateLiftSensorLatch(delayed.liftSensor,witness,true);
+    require(witness.interlockTripped&&witness.interlockSensorTicks==45&&std::abs(advanceShelfTravel(delayed.liftSensor,witness)-1.f/75)<1e-6f,"45th consecutive assessed tick latches");
+    updateLiftSensorLatch(delayed.liftSensor,witness,false);
+    require(witness.interlockTripped&&witness.interlockSensorTicks==45,"trigger is one-way until reset");
+    for(int t=0;t<75;++t)witness.interlockTravel=advanceShelfTravel(delayed.liftSensor,witness);
+    require(std::abs(witness.interlockTravel-1)<1e-5f,"authored actuator duration");
+    witness={};require(!witness.interlockTripped&&witness.interlockSensorTicks==0&&advanceShelfTravel(delayed.liftSensor,witness)==0,"fresh frame resets linkage");
     const auto bad=std::filesystem::current_path()/"invalid-tensile-host-recipe.tensile";
     invalidRecipe(bad,"tensile 2\ntemplate sling\n");
     invalidRecipe(bad,"tensile 1\ntemplate unknown\n");
@@ -91,6 +136,16 @@ int main(int argc,char** argv) try {
     invalidRecipe(bad,"tensile 1\ntemplate sling\nreceiver 0.47 0.115 0 17 7 7 2\n");
     invalidRecipe(bad,"tensile 1\ntemplate sling\ncloth 30 13 0.24 0.1 trailing\n");
     invalidRecipe(bad,"tensile 1\ntemplate bridge\nseam_column 0\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nballast helium\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nsensor 2 2.4 1.15 .18 0\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nsensor 2 1.4 1.15 .18 1\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nsensor 2 2.4 1.15 .18 -1\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nshelf 1.8 75\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nshelf 1.0 1\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\ncloth 50 30 0 0\n");
+    invalidRecipe(bad,"tensile 1\ntemplate workshop\nshelf 1.0 75\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nballast dense\nballast light\n");
+    std::cout<<"Liftworks authored save/reopen, exact linked geometry, delayed and held observation criteria, interrupted dwell, latched travel and strict variants passed.\n";
     std::cout<<"TENSILE production scene/recipe CPU contracts passed; solver and gameplay NOT executed.\n";
     return 0;
 } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

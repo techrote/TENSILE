@@ -7,6 +7,35 @@
 using namespace tensile;
 int main(int argc,char** argv) try {
     setFatalQuiet(true);
+    if(argc==4&&std::string_view(argv[1])=="interlock-recipe"){
+        bool ok=true;
+        // Compare the supplied authored delay with the higher-threshold counterpart.
+        for(int mode:{0,1}){
+            auto q=loadRecipe(argv[2+mode]);
+            if(q.kind!=Chamber::Counterweight||!q.interlock)return 2;
+            SlingPress g(q);int trigger=-1,drop=-1;
+            for(int t=0;t<70;++t)g.advance();
+            g.setDraw(1.f);for(int t=0;t<270;++t)g.advance();
+            auto f=g.frame();
+            ok &= !f.interlockTripped&&f.interlockTravel==0&&f.interlockSensorTicks==0&&f.interlockFound==2280;
+            g.release();
+            for(int t=0;t<730;++t){
+                g.advance();f=g.frame();
+                if(trigger<0&&f.interlockTripped)trigger=t;
+                if(drop<0&&f.interlockLow)drop=t;
+                if(t%60==0||int(f.result)>=int(Result::Seated)){
+                    std::printf("authored=%d t=%d state=%d sensor=%u/%u trip=%d drop=%d gate=%.3f platenY=%.3f low=%u/%u bad=%u\n",mode,t,int(f.result),f.interlockSensorTicks,q.liftSensor.dwellTicks,trigger,drop,f.interlockTravel,f.interlockCenterY,f.interlockLow,f.interlockFound,g.stats().badParticles);
+                    std::fflush(stdout);
+                }
+                if(int(f.result)>=int(Result::Seated))break;
+            }
+            ok &= g.stats().badParticles==0&&f.broken==0&&f.interlockFound==2280;
+            ok &= mode==0?(f.result==Result::Seated&&trigger>=int(q.liftSensor.dwellTicks)-1&&drop>trigger&&f.interlockLow==2280):(f.result==Result::Missed&&trigger<0&&drop<0&&f.interlockTravel==0);
+            g.reset();f=g.frame();
+            ok &= f.result==Result::Ready&&!f.interlockTripped&&f.interlockTravel==0&&f.interlockSensorTicks==0&&f.interlockFound==2280;
+        }
+        return ok?0:1;
+    }
     if(argc>1&&std::string_view(argv[1])=="interlock"){
         bool ok=true;
         for(int mode:{0,1,2}){

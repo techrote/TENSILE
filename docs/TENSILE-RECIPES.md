@@ -9,7 +9,7 @@ tensile-play.exe --recipe examples/tensile/dual-net.tensile
 The portable evaluator can use `tensile-play.exe --recipe dual-net.tensile`. This is an editable *initial native scene*, not a runtime save, arbitrary parts graph or physics editor. Existing 1/2/3 remain independent legacy fixtures.
 
 ## Recipe grammar
-UTF-8 text with ASCII field names; metres and native scalar values. Whitespace separates arguments. Comments begin with #. First two nonblank lines are `tensile 1` and `template sling|bridge|transfer|workshop`. A template supplies defaults; override only what you need. Fields cannot repeat. All unsupported keys, malformed arguments, scene bounds and native capacity violations are rejected instead of ignored. Names use letters/digits/spaces and -_. 
+UTF-8 text with ASCII field names; metres and native scalar values. Whitespace separates arguments. Comments begin with #. First two nonblank lines are `tensile 1` and `template sling|bridge|transfer|workshop|liftworks`. The following general geometry fields apply only to the first four templates; Liftworks has its own stricter fields below. A template supplies defaults; override only what you need. Fields cannot repeat. All unsupported keys, malformed arguments, scene bounds and native capacity violations are rejected instead of ignored. Names use letters/digits/spaces and -_. 
 
 | Field | Values |
 |---|---|
@@ -34,3 +34,31 @@ These fields generate actual particles and links. Grip starts should align with 
 
 ## Qualification
 `tensile-play.exe --recipe-witness examples/tensile/dual-net.tensile output-folder` checks the supplied dual-net sample (not arbitrary recipes) with actual native solver and offscreen renderer. It is also registered as a fourth native CTest. Deliberately change `draw_travel -0.12 -0.66 0` to `draw_travel 0 -0.04 0` in a separate copy; the positive objective is then expected to fail (not a crash). Do not count failed positive expectation as a passing general-purpose recipe test. Invalid syntax exits with a clear diagnostic.
+
+## Liftworks sensor relay (authored v1)
+
+These two editable templates share the same 22,026 native particles / 217,493 linked constraints from E2, and both use dense ballast. Only the high-threshold comparison changes the required payload centroid. In a fresh file copy, edit the actual observation criterion and retracting support parameters; launch it through the normal Authored tab. The other seven tabs retain their built-in recipes.
+
+```
+tensile-play.exe --recipe examples/tensile/liftworks-delayed.tensile
+tensile-play.exe --recipe examples/tensile/liftworks-held.tensile
+```
+
+Lower the lever support with drag or S, let the native load settle, then Space to assess. The sensor only latches after the specified **consecutive assessed ticks**; interrupted physical qualification clears the counter. Shelf actuation happens on subsequent ticks. M in this authored tab flips dense/light ballast using the same editable sensor and shelf recipe, restarting native stock without mutating the saved file. R resets the exact current rig and all sensor/dwell/travel state.
+
+| Liftworks field | Values |
+|---|---|
+| name | display name, ASCII letters/digits/space/-_. |
+| ballast | dense or light (existing real native mass presets) |
+| sensor | all payload Y must exceed (m), payload centroid Y must exceed (m), ballast centroid Y must be below (m), maximum stock speed (m/s), 1–120 consecutive qualifying ticks |
+| shelf | positive horizontal travel up to 1.45 m (native box clearance), 30–240 nominal ticks |
+
+Missing fields inherit the qualified E2 defaults (2.0, 2.40, 1.15, .18, 1; shelf 1.12, 45). Names, unknown/duplicate fields, inconsistent heights, non-finite values, motion outside the physical fixture, and out-of-range timing are rejected, not silently ignored. Only these fields are accepted for Liftworks. The fixed 20-tick final platen rest criterion, original stock census, physical bottom stop and linked geometry are unchanged: sensor trip is not success. A short shelf stroke or unreachable sensor criterion may deliberately make a creation fail. Save an edited text copy and reopen with --recipe; this is the first reusable authored sensor/actuator link, not an in-game arbitrary construction UI, arbitrary electrical circuit graph, runtime-state save, force-calibrated switch or motor.
+
+Source provides a canonical lossless Liftworks text encoder (`encodeLiftworksRecipe`) used by the CPU save/reopen contract. The targeted future physical witness is:
+
+```
+tensile-witness.exe interlock-recipe examples/tensile/liftworks-delayed.tensile examples/tensile/liftworks-held.tensile
+```
+
+This command checks actual delayed drop versus held stock and reset when run on a native solver. It has been syntax-checked but **not yet executed** on the GPU. CPU geometry and actual shared controller checks passed, including exact geometry/link equivalence, delayed and held decisions, interrupted dwell, incomplete or moving stock, one-way latch, and canonical save/reopen. Existing native E2 evidence is not a claim that the new authored variant has physically completed.

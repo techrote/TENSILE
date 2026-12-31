@@ -8,6 +8,13 @@ namespace tensile {
 enum class Chamber { Sling, Bridge, Transfer, Rebound, Cascade, Counterweight, Crane };
 enum class Result { Ready, Drawing, Released, Seated, Torn, Missed };
 inline constexpr uint32_t requiredSettledTicks=20;
+// A native-observation sensor feeding a bounded kinematic shelf, not a force sensor.
+struct LiftSensorRecipe {
+    float payloadMinY=2.f, payloadCenterY=2.40f, ballastMaxY=1.15f, maxSpeed=.18f;
+    uint32_t dwellTicks=1;
+    float shelfDistance=1.12f;
+    uint32_t shelfTicks=45;
+};
 // Authored geometry, constraints, stock and receiver contracts. Positions are metres;
 // spacing and sphere radius currently use the native legacy lattice.
 struct RigRecipe {
@@ -32,6 +39,7 @@ struct RigRecipe {
     // Built-in Cascade Loadworks comparison: weak, reinforced, no safety net, two-stage relay, relay control.
     int cascadeMode=0;
     bool lightCounterweight=false, interlock=false;
+    LiftSensorRecipe liftSensor{};
     // Optional secondary deformable catcher, actually pinned/linked by solver.
     bool catchNet=false;
     Vec3 netOrigin{.51f,.42f,0};
@@ -43,6 +51,7 @@ RigRecipe workshopRecipe();
 RigRecipe cascadeRecipe(int mode=0);
 RigRecipe counterweightRecipe(bool light=false,bool interlock=false);
 RigRecipe loadRecipe(const std::filesystem::path& file);
+std::string encodeLiftworksRecipe(const RigRecipe& recipe);
 Scene buildRigScene(const RigRecipe& recipe);
 struct Frame {
     Vec3 cargo{};
@@ -58,10 +67,15 @@ struct Frame {
     std::array<float,2> stockMinY{},stockSpeed{},stockCenterY{};
     float upperNetMinY=0, lowerNetMinY=0;
     bool interlockTripped=false;
+    uint32_t interlockSensorTicks=0;
     float interlockTravel=0, interlockCenterY=0, interlockSpeed=0;
     uint32_t interlockFound=0, interlockLow=0;
     Result result=Result::Ready;
 };
+// These are used by the production native frame path and the CPU contract.
+bool liftSensorQualified(const RigRecipe&,const Frame&,float draw,uint32_t cargoCount);
+void updateLiftSensorLatch(const LiftSensorRecipe&,Frame&,bool qualified);
+float advanceShelfTravel(const LiftSensorRecipe&,const Frame&);
 class SlingPress {
     RigRecipe recipe_;
     Chamber chamber_;

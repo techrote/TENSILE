@@ -1,0 +1,10 @@
+# Lift must remain physically qualified for 45 consecutive assessed ticks.
+tensile 1
+template liftworks
+name Liftworks - Delayed relay
+ballast dense
+# every original payload above Y, payload centroid above Y, ballast centroid below Y,
+# both stock speed limit (m/s), consecutive measured ticks
+sensor 2.0 2.40 1.15 0.18 45
+# native kinematic shelf horizontal travel (m) and nominal duration (ticks)
+shelf 1.12 75

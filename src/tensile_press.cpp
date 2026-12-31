@@ -3,6 +3,8 @@
 #include <bit>
 #include <array>
 #include <fstream>
+#include <iomanip>
+#include <limits>
 #include <sstream>
 #include <set>
 #include <stdexcept>
@@ -18,6 +20,16 @@ void require(bool condition,const char* message){if(!condition) throw std::runti
 uint32_t countCargo(const RigRecipe& q){
     uint64_t count=1;for(int n:q.cargoShape){require(n>0&&uint32_t(n)<=kMaxParticles,"Invalid cargo shape");count*=uint64_t(n);require(count<=kMaxParticles,"Cargo exceeds native scene particle limit");}
     return uint32_t(count);
+}
+void validateLiftworks(const RigRecipe& q){
+    const auto& a=q.liftSensor;
+    require(q.kind==Chamber::Counterweight&&q.interlock,"Not a Liftworks recipe");
+    require(std::isfinite(a.payloadMinY)&&std::isfinite(a.payloadCenterY)&&std::isfinite(a.ballastMaxY)&&std::isfinite(a.maxSpeed)&&std::isfinite(a.shelfDistance),"Nonfinite Liftworks fields");
+    require(a.payloadMinY>.05f&&a.payloadCenterY>=a.payloadMinY&&a.payloadCenterY<3.5f&&a.ballastMaxY>.05f&&a.ballastMaxY<3.5f,"Lift sensor heights outside physical fixture");
+    require(a.maxSpeed>0.f&&a.maxSpeed<=1.f&&a.dwellTicks>=1&&a.dwellTicks<=120,"Lift sensor speed/dwell outside authored range");
+    // The outermost shelf particle starts at x=3.612, radius .022, world ends at x=5.2.
+    require(a.shelfDistance>0.f&&a.shelfDistance<=1.45f&&a.shelfTicks>=30&&a.shelfTicks<=240,"Shelf travel outside fixture/timing bounds");
+    require(!q.name.empty()&&q.name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_ .")==std::string::npos,"Invalid Liftworks name");
 }
 void validate(const RigRecipe& q){
     require(q.clothX>=3&&q.clothZ>=3&&q.clothX<=int(kMaxParticles)&&q.clothZ<=int(kMaxParticles)&&uint64_t(q.clothX)*q.clothZ<=kMaxParticles,"Invalid cloth dimensions");
@@ -234,13 +246,19 @@ RigRecipe loadRecipe(const std::filesystem::path& file){
         std::istringstream row(line);std::string key;if(!(row>>key))continue;
         auto fail=[&](const char* why){throw std::runtime_error("Recipe line "+std::to_string(lineNumber)+": "+why);};
         if(!header){int version=0;std::string extra;if(key!="tensile"||!(row>>version)||version!=1||(row>>extra))fail("expected tensile 1");header=true;continue;}
-        if(!templ){std::string value,extra;if(key!="template"||!(row>>value)||(row>>extra))fail("expected template sling, bridge, transfer or workshop");
-            if(value=="sling")q=builtInRecipe(Chamber::Sling);else if(value=="bridge")q=builtInRecipe(Chamber::Bridge);else if(value=="transfer")q=builtInRecipe(Chamber::Transfer);else if(value=="workshop")q=workshopRecipe();else fail("unknown template");
+        if(!templ){std::string value,extra;if(key!="template"||!(row>>value)||(row>>extra))fail("expected template sling, bridge, transfer, workshop or liftworks");
+            if(value=="sling")q=builtInRecipe(Chamber::Sling);else if(value=="bridge")q=builtInRecipe(Chamber::Bridge);else if(value=="transfer")q=builtInRecipe(Chamber::Transfer);else if(value=="workshop")q=workshopRecipe();else if(value=="liftworks")q=counterweightRecipe(false,true);else fail("unknown template");
             templ=true;continue;}
         if(!seen.insert(key).second) fail("duplicate field");
         auto vec=[&](Vec3& a){return bool(row>>a.x>>a.y>>a.z);};
         bool ok=false;
         if(key=="name"){std::getline(row>>std::ws,q.name);ok=!q.name.empty()&&q.name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_ .") == std::string::npos;row.clear();}
+        else if(q.interlock){
+            if(key=="ballast"){std::string value;ok=bool(row>>value)&&(value=="dense"||value=="light");q.lightCounterweight=value=="light";}
+            else if(key=="sensor"){auto& a=q.liftSensor;ok=bool(row>>a.payloadMinY>>a.payloadCenterY>>a.ballastMaxY>>a.maxSpeed>>a.dwellTicks);}
+            else if(key=="shelf"){auto& a=q.liftSensor;ok=bool(row>>a.shelfDistance>>a.shelfTicks);}
+            else fail("unsupported Liftworks field");
+        }
         else if(key=="bounds")ok=vec(q.boxMin)&&vec(q.boxMax);
         else if(key=="substeps")ok=bool(row>>q.substeps);
         else if(key=="cloth")ok=bool(row>>q.clothX>>q.clothZ>>q.sag>>q.crown);
@@ -262,13 +280,37 @@ RigRecipe loadRecipe(const std::filesystem::path& file){
         std::string extra;if(!ok||(row>>extra))fail("invalid field values");
     }
     require(header&&templ,"Recipe is missing version or template");
-    validate(q);return q;
+    if(q.interlock)validateLiftworks(q);else validate(q);return q;
+}
+std::string encodeLiftworksRecipe(const RigRecipe& q){
+    validateLiftworks(q);
+    const auto& a=q.liftSensor;
+    std::ostringstream out;
+    out<<std::setprecision(std::numeric_limits<float>::max_digits10);
+    out<<"tensile 1\ntemplate liftworks\nname "<<q.name<<"\nballast "<<(q.lightCounterweight?"light":"dense")
+       <<"\nsensor "<<a.payloadMinY<<' '<<a.payloadCenterY<<' '<<a.ballastMaxY<<' '<<a.maxSpeed<<' '<<a.dwellTicks
+       <<"\nshelf "<<a.shelfDistance<<' '<<a.shelfTicks<<'\n';
+    return out.str();
+}
+bool liftSensorQualified(const RigRecipe& q,const Frame& f,float draw,uint32_t cargoCount){
+    const auto a=q.interlock?q.liftSensor:LiftSensorRecipe{};
+    return draw>.99f&&f.stockFound[0]==cargoCount&&f.stockFound[1]==3696&&
+        f.stockMinY[0]>a.payloadMinY&&f.cargo.y>a.payloadCenterY&&f.stockCenterY[1]<a.ballastMaxY&&
+        f.speed<a.maxSpeed&&f.broken==0;
+}
+void updateLiftSensorLatch(const LiftSensorRecipe& a,Frame& f,bool qualified){
+    if(f.interlockTripped)return;
+    if(f.result!=Result::Released||!qualified){f.interlockSensorTicks=0;return;}
+    if(++f.interlockSensorTicks>=a.dwellTicks)f.interlockTripped=true;
+}
+float advanceShelfTravel(const LiftSensorRecipe& a,const Frame& f){
+    return f.interlockTripped?std::min(1.f,f.interlockTravel+1.f/a.shelfTicks):f.interlockTravel;
 }
 Scene buildRigScene(const RigRecipe& q){
     if(q.kind==Chamber::Crane) return buildCrane();
     if(q.kind==Chamber::Rebound) return buildRebound();
     if(q.kind==Chamber::Cascade) return buildCascade(q.cascadeMode);
-    if(q.kind==Chamber::Counterweight) return buildCounterweight(q.lightCounterweight,q.interlock);
+    if(q.kind==Chamber::Counterweight){if(q.interlock)validateLiftworks(q);return buildCounterweight(q.lightCounterweight,q.interlock);}
     validate(q);
     const bool bridge=q.kind==Chamber::Bridge,transfer=q.kind==Chamber::Transfer;
     const Vec3 end=q.drawStart;
@@ -547,17 +589,16 @@ void SlingPress::advanceCounterweight(){
     SimParams p;p.boxMin=scene_.boxMin;p.boxMax=scene_.boxMax;p.dt=1.f/(60*scene_.substeps);
     p.sleeping=false;p.reproducible=true;p.airDrag=.6f;p.gripCount=1;
     p.grips[0]=scene_.grips[0];p.grips[0].center.y-=1.05f*draw_;
-    if(recipe_.interlock){p.gripCount=2;p.grips[1]=scene_.grips[1];if(frame_.interlockTripped)frame_.interlockTravel=std::min(1.f,frame_.interlockTravel+1.f/45);p.grips[1].center.x+=1.12f*frame_.interlockTravel;}
+    if(recipe_.interlock){p.gripCount=2;p.grips[1]=scene_.grips[1];frame_.interlockTravel=advanceShelfTravel(recipe_.liftSensor,frame_);p.grips[1].center.x+=recipe_.liftSensor.shelfDistance*frame_.interlockTravel;}
     std::copy_n(scene_.mat,kMaxMaterials,p.mat);
     sim_.step(p,scene_.substeps);sim_.snapshot(particles_);
     frame_.broken=sim_.stats().brokenLinks;
     sampleCounterweight();
     // Goal requires original stock actually raised by gravity-driven rotation of linked beam.
     // Lowering the support itself does not move either stock directly.
-    frame_.restQualified=draw_>.99f&&frame_.stockFound[0]==cargoCount_&&frame_.stockFound[1]==3696&&
-        frame_.inside==cargoCount_&&frame_.cargo.y>2.40f&&frame_.stockCenterY[1]<1.15f&&frame_.speed<.18f&&frame_.broken==0;
+    frame_.restQualified=liftSensorQualified(recipe_,frame_,draw_,cargoCount_);
     if(recipe_.interlock){
-        if(frame_.result==Result::Released&&frame_.restQualified)frame_.interlockTripped=true;
+        updateLiftSensorLatch(recipe_.liftSensor,frame_,frame_.restQualified);
         frame_.restQualified=frame_.restQualified&&frame_.interlockTripped&&frame_.interlockTravel>=1.f&&frame_.interlockFound==2280&&frame_.interlockLow==2280&&frame_.interlockCenterY<1.f&&frame_.interlockSpeed<.18f;
     }
     if(frame_.broken){frame_.result=Result::Torn;held_=0;}
