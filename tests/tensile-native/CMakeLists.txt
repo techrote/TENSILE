@@ -42,3 +42,6 @@ add_test(NAME native-two-stage-relay COMMAND tensile-witness relay)
 set_tests_properties(native-two-stage-relay PROPERTIES LABELS GPU)
 add_test(NAME native-relay-view COMMAND tensile-play --relay-witness "${CMAKE_CURRENT_BINARY_DIR}/relay-witness")
 set_tests_properties(native-relay-view PROPERTIES LABELS GPU)
+
+add_test(NAME native-liftworks-interlock COMMAND tensile-witness interlock)
+set_tests_properties(native-liftworks-interlock PROPERTIES LABELS GPU)
