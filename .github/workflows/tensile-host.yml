@@ -1,0 +1,19 @@
+name: TENSILE host contracts
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  host:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S tests/tensile-host -B build/tensile-host
+      - run: cmake --build build/tensile-host --config Release
+      - run: ctest --test-dir build/tensile-host -C Release --output-on-failure
+
