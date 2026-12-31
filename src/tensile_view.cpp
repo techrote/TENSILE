@@ -51,9 +51,9 @@ struct WorkshopLayout {
 RECT workshopButton(int w){return {w-164,5,w-18,32};}
 WorkshopLayout workshopLayout(int w,int h){
     WorkshopLayout l{};
-    const int gap=8, margin=18, controlsY=std::max(135,h-303);
+    const int gap=8, margin=18, rows=(int(LiftField::Count)+3)/4, controlsY=std::max(135,h-303-(rows-5)*44);
     l.preview={margin,46,w-margin,controlsY-7};
-    const int width=(w-2*margin-3*gap)/4,rowH=(h-72-controlsY-4*gap)/5;
+    const int width=(w-2*margin-3*gap)/4,rowH=(h-72-controlsY-(rows-1)*gap)/rows;
     for(int i=0;i<int(LiftField::Count);i++){
         int x=margin+(i%4)*(width+gap),y=controlsY+(i/4)*(rowH+gap);
         l.rows[i]={x,y,x+width,y+rowH};
@@ -326,10 +326,10 @@ struct View {
         label({l.preview.left+7,l.preview.top+2,l.preview.right-5,l.preview.top+23},L"Centre slice: teal lever | amber payload | terracotta ballast / platen | green shelf",muted);
         const auto& a=q.liftSensor;const auto& c=q.liftConstruction;
         auto d=[](float v){std::wostringstream out;out<<std::fixed<<std::setprecision(2)<<v;return out.str();};
-        const std::array<const wchar_t*,int(LiftField::Count)> names={L"Ballast",L"Min payload Y (m)",L"Centre payload Y (m)",L"Max ballast Y (m)",L"Max speed (m/s)",L"Dwell (ticks)",L"Shelf travel (m)",L"Shelf duration (ticks)",L"Platen width",L"Platen height",L"Platen depth",L"Catch floor (m)",L"Guard rows",L"Side guards",L"Upper retainer",L"Floor layers",L"Relay wiring",L"B width",L"B height",L"Relay dwell (ticks)"};
+        const std::array<const wchar_t*,int(LiftField::Count)> names={L"Ballast",L"Min payload Y (m)",L"Centre payload Y (m)",L"Max ballast Y (m)",L"Max speed (m/s)",L"Dwell (ticks)",L"Shelf travel (m)",L"Shelf duration (ticks)",L"Platen width",L"Platen height",L"Platen depth",L"Catch floor (m)",L"Guard rows",L"Side guards",L"Upper retainer",L"Floor layers",L"Relay wiring",L"B width",L"B height",L"Relay dwell (ticks)",L"B depth",L"B catch floor (m)",L"B side guards",L"B floor layers"};
         const wchar_t* guards[]={L"None",L"Left",L"Right",L"Both"};
         const wchar_t* relayModes[]={L"Absent",L"Linked",L"Isolated",L"Arrival",L"Freeform",L"Reverse (B->A)"};
-        const std::array<std::wstring,int(LiftField::Count)> values={q.lightCounterweight?L"Light":L"Dense",d(a.payloadMinY),d(a.payloadCenterY),d(a.ballastMaxY),d(a.maxSpeed),std::to_wstring(a.dwellTicks),d(a.shelfDistance),std::to_wstring(a.shelfTicks),std::to_wstring(c.platenShape[0]),std::to_wstring(c.platenShape[1]),std::to_wstring(c.platenShape[2]),d(c.floorY),std::to_wstring(c.guardRows),guards[c.guardMask],c.retainer?L"On":L"Off",std::to_wstring(c.floorLayers),relayModes[q.liftRelay.mode],std::to_wstring(q.liftRelay.width),std::to_wstring(q.liftRelay.height),std::to_wstring(q.liftRelay.dwellTicks)};
+        const std::array<std::wstring,int(LiftField::Count)> values={q.lightCounterweight?L"Light":L"Dense",d(a.payloadMinY),d(a.payloadCenterY),d(a.ballastMaxY),d(a.maxSpeed),std::to_wstring(a.dwellTicks),d(a.shelfDistance),std::to_wstring(a.shelfTicks),std::to_wstring(c.platenShape[0]),std::to_wstring(c.platenShape[1]),std::to_wstring(c.platenShape[2]),d(c.floorY),std::to_wstring(c.guardRows),guards[c.guardMask],c.retainer?L"On":L"Off",std::to_wstring(c.floorLayers),relayModes[q.liftRelay.mode],std::to_wstring(q.liftRelay.width),std::to_wstring(q.liftRelay.height),std::to_wstring(q.liftRelay.dwellTicks),std::to_wstring(q.liftRelay.depth),d(q.liftRelay.floorY),guards[q.liftRelay.guardMask],std::to_wstring(q.liftRelay.floorLayers)};
         for(int i=0;i<int(LiftField::Count);i++){
             auto r=l.rows[i];solid(r,RGB(29,40,46));label({r.left+4,r.top,r.right-4,r.bottom-20},names[i],muted);
             label({r.left+32,r.bottom-20,r.right-32,r.bottom-2},values[i],pale,DT_CENTER|DT_VCENTER);

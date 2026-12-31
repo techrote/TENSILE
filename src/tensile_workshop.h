@@ -10,7 +10,7 @@ namespace tensile {
 // GPU state mutation. The same validated recipe is used for preview and launch.
 enum class LiftField { Ballast, MinHeight, CentreHeight, MaxBallastHeight,
     MaxSpeed, Dwell, ShelfTravel, ShelfTicks, Width, Height, Depth,
-    Floor, GuardRows, GuardMask, Retainer, FloorLayers, RelayMode, RelayWidth, RelayHeight, RelayDwell, Count };
+    Floor, GuardRows, GuardMask, Retainer, FloorLayers, RelayMode, RelayWidth, RelayHeight, RelayDwell, RelayDepth, RelayFloor, RelayGuardMask, RelayFloorLayers, Count };
 
 inline RigRecipe liftWorkshopStarter(){
     auto q=counterweightRecipe(false,true);
@@ -80,6 +80,10 @@ public:
         case LiftField::RelayWidth:integer(next.liftRelay.width,5,17);break;
         case LiftField::RelayHeight:integer(next.liftRelay.height,2,12);break;
         case LiftField::RelayDwell:integer(next.liftRelay.dwellTicks,1,120,5);break;
+        case LiftField::RelayDepth:integer(next.liftRelay.depth,5,21);break;
+        case LiftField::RelayFloor:decimal(next.liftRelay.floorY,20,115,5);break;
+        case LiftField::RelayGuardMask:integer(next.liftRelay.guardMask,0,3);break;
+        case LiftField::RelayFloorLayers:integer(next.liftRelay.floorLayers,1,4);break;
         default:return false;
         }
         if(encodeLiftworksRecipe(next)==encoded())return false;
