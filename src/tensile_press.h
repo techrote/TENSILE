@@ -21,6 +21,8 @@ struct LiftConstructionRecipe {
     std::array<int,3> platenShape{15,8,19};
     float floorY=.50f;
     int guardRows=14, guardMask=3; // 1: left, 2: right, 3: both; 0: open tray
+    bool retainer=false; // optional upper pinned guide; the moving shelf clears below it
+    int floorLayers=1; // support stock below the authored top floor plane
 };
 struct RigRecipe {
     std::string name="Sling Press";

@@ -90,11 +90,29 @@ int main(int argc,char** argv) try {
     require(blockedRecipe.interlock&&blockedRecipe.liftSensor.payloadCenterY==3.30f,"held authored Liftworks parsed");
     sceneContract(delayed,1470,3696);sceneContract(blockedRecipe,1470,3696);
     auto authoredLock=buildRigScene(delayed),authoredHeld=buildRigScene(blockedRecipe);
-    for(const auto& other:{&authoredLock,&authoredHeld}){
-        require(other->pos.size()==lock.pos.size()&&other->links.size()==lock.links.size()&&other->source==lock.source&&other->phase==lock.phase&&other->groupStart==lock.groupStart,"authored sensor variants preserve exact native topology");
-        for(size_t i=0;i<lock.pos.size();++i){auto a=lock.pos[i],b=other->pos[i];require(a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w,"authored sensor variants preserve native geometry");}
-        for(size_t i=0;i<lock.links.size();++i){auto a=lock.links[i],b=other->links[i];require(a.a==b.a&&a.b==b.b&&a.rest==b.rest&&a.material==b.material,"authored sensor variants preserve actual native links");}
+    require(delayed.liftConstruction.retainer&&blockedRecipe.liftConstruction.retainer&&delayed.liftConstruction.floorLayers==3&&blockedRecipe.liftConstruction.floorLayers==3,"authored slow shelf retention and backing are explicit");
+    auto bare=delayed;bare.liftConstruction.retainer=false;bare.liftConstruction.floorLayers=1;
+    auto bareScene=buildRigScene(bare);
+    require(bareScene.pos.size()==lock.pos.size()&&bareScene.links.size()==lock.links.size()&&bareScene.source==lock.source&&bareScene.phase==lock.phase&&bareScene.groupStart==lock.groupStart,"missing optional fields preserve built-in native topology");
+    for(size_t i=0;i<lock.pos.size();++i){auto a=lock.pos[i],b=bareScene.pos[i];require(a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w,"bare layout exact legacy geometry");}
+    for(size_t i=0;i<lock.links.size();++i){auto a=lock.links[i],b=bareScene.links[i];require(a.a==b.a&&a.b==b.b&&a.rest==b.rest&&a.material==b.material,"bare layout exact legacy links");}
+    constexpr size_t addedPins=13*23+2*19*23;
+    require(authoredLock.pos.size()==lock.pos.size()+addedPins&&authoredLock.links.size()==lock.links.size(),"optional retainer and backing are actual additional pins, not links or moved stock");
+    require(authoredLock.pos.size()==authoredHeld.pos.size()&&authoredLock.links.size()==authoredHeld.links.size()&&authoredLock.source==authoredHeld.source&&authoredLock.phase==authoredHeld.phase&&authoredLock.groupStart==authoredHeld.groupStart,"matched high-threshold control retains exact construction");
+    for(size_t i=0;i<authoredLock.pos.size();++i){auto a=authoredLock.pos[i],b=authoredHeld.pos[i];require(a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w,"matched authored native geometry");}
+    for(size_t i=0;i<authoredLock.links.size();++i){auto a=authoredLock.links[i],b=authoredHeld.links[i];require(a.a==b.a&&a.b==b.b&&a.rest==b.rest&&a.material==b.material,"matched authored native links");}
+    auto noRetainer=delayed;noRetainer.liftConstruction.retainer=false;
+    auto noRetainerScene=buildRigScene(noRetainer);
+    require(authoredLock.pos.size()-noRetainerScene.pos.size()==13*23&&authoredLock.links.size()==noRetainerScene.links.size(),"retainer independently omittable");
+    auto singleFloor=delayed;singleFloor.liftConstruction.floorLayers=1;
+    auto singleFloorScene=buildRigScene(singleFloor);
+    require(authoredLock.pos.size()-singleFloorScene.pos.size()==2*19*23&&authoredLock.links.size()==singleFloorScene.links.size(),"backing independently omittable");
+    unsigned upperGuide=0,backing=0;for(size_t i=0;i<authoredLock.pos.size();++i){
+        auto p=authoredLock.pos[i];if(!(authoredLock.phase[i]&kFlagPinned))continue;
+        if(p.x==3.656f&&p.y>=2.19f)++upperGuide;
+        if(p.x>=2.82f&&p.x<=3.613f&&p.y<delayed.liftConstruction.floorY)++backing;
     }
+    require(upperGuide==13*23&&backing==2*19*23,"real pinned upper retention and below-datum backing census");
     // Actual construction, not a decorative occupancy target. The original lever
     // and shelf stay fixed; a different linked block and pinned tray really exist.
     auto raised=loadRecipe(exampleDir/"liftworks-raised.tensile");
@@ -103,7 +121,7 @@ int main(int argc,char** argv) try {
     auto raisedScene=buildRigScene(raised),heldScene=buildRigScene(raisedHeld);
     const auto raisedCount=liftPlatenCount(raised);
     require(raisedCount==1734&&stock(raisedScene,4)==raisedCount&&stock(heldScene,4)==raisedCount,"edited linked platen stock");
-    require(raisedScene.pos.size()==lock.pos.size()-2280+raisedCount&&raisedScene.links.size()!=lock.links.size(),"edited stock changes native geometry and links");
+    require(raisedScene.pos.size()==lock.pos.size()-2280+raisedCount+addedPins&&raisedScene.links.size()!=lock.links.size(),"edited stock changes native geometry and links");
     require(raisedScene.pos.size()==heldScene.pos.size()&&raisedScene.links.size()==heldScene.links.size()&&raisedScene.phase==heldScene.phase&&raisedScene.source==heldScene.source,"raised sensor contrast retains exact construction");
     for(size_t i=0;i<raisedScene.pos.size();++i){auto a=raisedScene.pos[i],b=heldScene.pos[i];require(a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w,"matched raised geometry");}
     for(size_t i=0;i<raisedScene.links.size();++i){auto a=raisedScene.links[i],b=heldScene.links[i];require(a.a==b.a&&a.b==b.b&&a.rest==b.rest&&a.material==b.material,"matched raised topology");}
@@ -192,6 +210,11 @@ int main(int argc,char** argv) try {
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\ncatcher .5 14 4\n");
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\nplaten 10 4 10\nplaten 15 8 19\n");
     invalidRecipe(bad,"tensile 1\ntemplate workshop\nplaten 10 4 10\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nretainer 2\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nfloor_layers 0\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nfloor_layers 5\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nretainer 1\nretainer 0\n");
+    invalidRecipe(bad,"tensile 1\ntemplate workshop\nretainer 1\n");
     std::cout<<"Constructed raised tray, independent guide removal, exact linked reopen, changed stock census and goal negatives passed.\n";
     std::cout<<"Liftworks authored save/reopen, exact linked geometry, delayed and held observation criteria, interrupted dwell, latched travel and strict variants passed.\n";
     std::cout<<"TENSILE production scene/recipe CPU contracts passed; solver and gameplay NOT executed.\n";

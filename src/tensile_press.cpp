@@ -35,6 +35,7 @@ void validateLiftworks(const RigRecipe& q){
     require(n[0]>=5&&n[0]<=17&&n[1]>=2&&n[1]<=12&&n[2]>=5&&n[2]<=21,"Platen dimensions outside shelf/world clearance");
     require(std::isfinite(c.floorY)&&c.floorY>=.20f&&c.floorY<=1.15f,"Receiver floor outside fixture clearance");
     require(c.guardRows>=1&&c.guardRows<=18&&c.guardMask>=0&&c.guardMask<=3,"Invalid receiver guard layout");
+    require(c.floorLayers>=1&&c.floorLayers<=4,"Invalid receiver floor layers");
     require(!q.name.empty()&&q.name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_ .")==std::string::npos,"Invalid Liftworks name");
 }
 void validate(const RigRecipe& q){
@@ -157,11 +158,19 @@ Scene buildCounterweight(bool light,bool interlock,const LiftConstructionRecipe&
       add(2.82f+x*p,2.10f,z*p,6,heldBy(1));
       add(2.82f+x*p,c.floorY,z*p,4,kFlagPinned);
    }
+   // Optional native pin lattice backing; top floor datum and receiver bounds stay unchanged.
+   for(int layer=1;layer<c.floorLayers;layer++)
+      for(int z=-11;z<=11;z++)for(int x=0;x<19;x++)
+         add(2.82f+x*p,c.floorY-layer*p,z*p,4,kFlagPinned);
    for(int z=-11;z<=11;z++)for(int y=0;y<c.guardRows;y++){
       const float Y=.544f+y*p+(c.floorY-.50f);
       if(c.guardMask&1)add(2.78f,Y,z*p,4,kFlagPinned);
       if(c.guardMask&2)add(3.656f,Y,z*p,4,kFlagPinned);
    }
+   // Physical upper guide restrains a platen carried sideways by a slowly withdrawing shelf.
+   // Its lowest centres clear the shelf sweep; stock is still entirely free to fall.
+   if(c.retainer)for(int z=-11;z<=11;z++)for(int y=0;y<13;y++)
+      add(3.656f,2.19f+y*p,z*p,4,kFlagPinned);
  }
  const float colors[7][3]={{.38f,.66f,.72f},{1,.73f,.24f},{.73f,.42f,.32f},{.25f,.84f,.76f},{.35f,.43f,.52f},{.90f,.44f,.22f},{.38f,.83f,.56f}};
  const char* names[]={"Native truss beam","Fastened payload","Counterweight","Retractable support","Pinned stops","Linked drop platen","Interlocked shelf"};
@@ -268,6 +277,8 @@ RigRecipe loadRecipe(const std::filesystem::path& file){
             else if(key=="shelf"){auto& a=q.liftSensor;ok=bool(row>>a.shelfDistance>>a.shelfTicks);}
             else if(key=="platen"){auto& n=q.liftConstruction.platenShape;ok=bool(row>>n[0]>>n[1]>>n[2]);}
             else if(key=="catcher"){auto& c=q.liftConstruction;ok=bool(row>>c.floorY>>c.guardRows>>c.guardMask);}
+            else if(key=="retainer"){int active=0;ok=bool(row>>active)&&(active==0||active==1);q.liftConstruction.retainer=active==1;}
+            else if(key=="floor_layers")ok=bool(row>>q.liftConstruction.floorLayers);
             else fail("unsupported Liftworks field");
         }
         else if(key=="bounds")ok=vec(q.boxMin)&&vec(q.boxMax);
@@ -304,6 +315,8 @@ std::string encodeLiftworksRecipe(const RigRecipe& q){
     const auto& c=q.liftConstruction;
     out<<"platen "<<c.platenShape[0]<<' '<<c.platenShape[1]<<' '<<c.platenShape[2]
        <<"\ncatcher "<<c.floorY<<' '<<c.guardRows<<' '<<c.guardMask<<'\n';
+    if(c.retainer)out<<"retainer 1\n";
+    if(c.floorLayers!=1)out<<"floor_layers "<<c.floorLayers<<'\n';
     return out.str();
 }
 uint32_t liftPlatenCount(const RigRecipe& q){

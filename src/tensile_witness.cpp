@@ -7,11 +7,13 @@
 using namespace tensile;
 int main(int argc,char** argv) try {
     setFatalQuiet(true);
-    if(argc==4&&std::string_view(argv[1])=="interlock-recipe"){
+    const bool unretained=argc==3&&std::string_view(argv[1])=="interlock-unretained";
+    if(unretained||(argc==4&&std::string_view(argv[1])=="interlock-recipe")){
         bool ok=true;
-        // Compare the supplied authored delay with the higher-threshold counterpart.
-        for(int mode:{0,1}){
+        // Compare the authored positive and high-threshold counterpart; or remove just the upper guide.
+        for(int mode=0;mode<(unretained?1:2);++mode){
             auto q=loadRecipe(argv[2+mode]);
+            if(unretained){if(!q.liftConstruction.retainer)return 2;q.liftConstruction.retainer=false;}
             if(q.kind!=Chamber::Counterweight||!q.interlock)return 2;
             SlingPress g(q);const auto count=liftPlatenCount(q);int trigger=-1,drop=-1;
             for(int t=0;t<70;++t)g.advance();
@@ -30,7 +32,8 @@ int main(int argc,char** argv) try {
                 if(int(f.result)>=int(Result::Seated))break;
             }
             ok &= g.stats().badParticles==0&&f.broken==0&&f.interlockFound==count;
-            ok &= mode==0?(f.result==Result::Seated&&trigger>=int(q.liftSensor.dwellTicks)-1&&drop>trigger&&f.interlockLow==count):(f.result==Result::Missed&&trigger<0&&drop<0&&f.interlockTravel==0);
+            if(unretained)ok &= f.result==Result::Missed&&trigger>=int(q.liftSensor.dwellTicks)-1&&drop<0&&f.interlockTravel>=1.f&&f.interlockLow==0&&f.interlockCenterY>2.f;
+            else ok &= mode==0?(f.result==Result::Seated&&trigger>=int(q.liftSensor.dwellTicks)-1&&drop>trigger&&f.interlockLow==count):(f.result==Result::Missed&&trigger<0&&drop<0&&f.interlockTravel==0);
             g.reset();f=g.frame();
             ok &= f.result==Result::Ready&&!f.interlockTripped&&f.interlockTravel==0&&f.interlockSensorTicks==0&&f.interlockFound==count;
         }

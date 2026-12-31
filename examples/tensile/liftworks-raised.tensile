@@ -7,3 +7,5 @@ sensor 2.0 2.40 1.15 .18 30
 shelf 1.12 60
 platen 17 6 17
 catcher .78 14 3
+retainer 1
+floor_layers 3
