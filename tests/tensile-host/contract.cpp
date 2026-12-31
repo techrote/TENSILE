@@ -78,6 +78,10 @@ int main(int argc,char** argv) try {
     require(primary==213&&secondary==213&&blockedPrimary==0&&blockedSecondary==213,"independent relay stage seams with primary-only reinforced control");
     auto dense=buildRigScene(counterweightRecipe(false)),light=buildRigScene(counterweightRecipe(true));
     require(dense.pos.size()==18228&&dense.links.size()==192618&&dense.pos.size()==light.pos.size()&&dense.links.size()==light.links.size()&&dense.mat[2].density>light.mat[2].density,"counterweight comparison");
+    for(bool lightVariant:{false,true})sceneContract(counterweightRecipe(lightVariant,true),1470,3696);
+    auto lock=buildRigScene(counterweightRecipe(false,true)),lockLight=buildRigScene(counterweightRecipe(true,true));
+    require(lock.pos.size()==22026&&lock.links.size()==217493&&stock(lock,4)==2280&&lock.grips.size()==2,"native interlock topology");
+    require(lock.pos.size()==lockLight.pos.size()&&lock.links.size()==lockLight.links.size()&&lock.phase==lockLight.phase&&lock.source==lockLight.source&&lock.groupStart==lockLight.groupStart&&lock.mat[2].density>lockLight.mat[2].density,"interlock matched control topology");
     const auto bad=std::filesystem::current_path()/"invalid-tensile-host-recipe.tensile";
     invalidRecipe(bad,"tensile 2\ntemplate sling\n");
     invalidRecipe(bad,"tensile 1\ntemplate unknown\n");

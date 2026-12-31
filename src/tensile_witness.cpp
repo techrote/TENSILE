@@ -7,6 +7,21 @@
 using namespace tensile;
 int main(int argc,char** argv) try {
     setFatalQuiet(true);
+    if(argc>1&&std::string_view(argv[1])=="interlock"){
+        bool ok=true;
+        for(int mode:{0,1,2}){
+            SlingPress g(counterweightRecipe(mode==1,true));int trigger=-1,drop=-1;
+            std::printf("interlock %d %zu particles %zu links\n",mode,g.scene().pos.size(),g.scene().links.size());
+            for(int t=0;t<70;t++)g.advance();
+            g.setDraw(mode==2?0.f:1.f);for(int t=0;t<270;t++)g.advance();
+            auto f=g.frame();ok &= !f.interlockTripped&&f.interlockTravel==0&&f.interlockFound==2280&&f.interlockCenterY>2.2f;
+            g.release();
+            for(int t=0;t<730;t++){g.advance();f=g.frame();if(trigger<0&&f.interlockTripped)trigger=t;if(drop<0&&f.interlockLow)drop=t;
+              if(t%60==0||int(f.result)>=int(Result::Seated)){std::printf("mode=%d t=%d state=%d trigger=%d drop=%d gate=%.3f load=%.3f count=%u low=%u speed=%.3f lever=%.3f/%.3f broken=%u bad=%u\n", mode,t,int(f.result),trigger,drop,f.interlockTravel,f.interlockCenterY,f.interlockFound,f.interlockLow,f.interlockSpeed,f.stockCenterY[0],f.stockCenterY[1],f.broken,g.stats().badParticles);std::fflush(stdout);}if(int(f.result)>=int(Result::Seated))break;
+              }
+            ok &= g.stats().badParticles==0 && f.broken==0&& f.interlockFound==2280 && (mode==0?(f.result==Result::Seated&&trigger>=0&&drop>trigger&&f.interlockLow==2280):(f.result==Result::Missed&&trigger<0&&drop<0&&f.interlockTravel==0&&f.interlockCenterY>2.2f));
+        }return ok?0:1;
+    }
     if(argc>1 && std::string_view(argv[1])=="relay") {
         bool ok=true;
         for(int mode:{3,4}){SlingPress g(cascadeRecipe(mode)); int primary=-1,secondary=-1;

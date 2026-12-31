@@ -100,8 +100,9 @@ Scene buildCascade(int variant){
  s.groupStart={0};for(auto& g:gs)if(!g.empty()){s.links.insert(s.links.end(),g.begin(),g.end());s.groupStart.push_back(uint32_t(s.links.size()));}return s;
 }
 
-Scene buildCounterweight(bool light){
+Scene buildCounterweight(bool light,bool interlock){
  Scene s;s.boxMin={-2.5f,0,-1.0f};s.boxMax={2.5f,3.5f,1.0f};s.substeps=16;s.matCount=5;s.grips={{{-1.60f,1.43f,0}}}; 
+ if(interlock){s.boxMax.x=5.2f;s.matCount=7;s.grips.push_back({{3.22f,2.10f,0}});}
  constexpr int nx=81, ny=7,nz=21;constexpr float p=.044f,r=.022f,cy=1.50f;
  std::array<std::vector<Link>,64> g;std::vector<uint64_t> used;
  auto mat=[&](int i,float d,float st,float fr){s.mat[i].density=d;s.mat[i].linkStiffness=st;s.mat[i].friction=fr;s.mat[i].linkDamping=.08f;s.mat[i].linkBreak=0;};
@@ -129,9 +130,21 @@ Scene buildCounterweight(bool light){
  for(int z=0;z<nz;z++)for(int x=0;x<6;x++)add((33+x)*p,cy-5*p,-10*p+z*p,4,kFlagPinned);
  // Left physical bottom stop below bearing supports final loaded pose.
  for(int z=0;z<nz;z++)for(int x=0;x<25;x++)add((-41+x)*p,.45f,-10*p+z*p,4,kFlagPinned);
- const float colors[5][3]={{.38f,.66f,.72f},{1,.73f,.24f},{.73f,.42f,.32f},{.25f,.84f,.76f},{.35f,.43f,.52f}};
- const char* names[]={"Native truss beam","Fastened payload","Counterweight","Retractable support","Pinned stops"};
- for(int i=0;i<5;i++){std::copy_n(colors[i],3,s.mat[i].color);s.matName[i]=names[i];}
+ if(interlock){
+   mat(5,1.2f,1e10f,.08f);mat(6,1,1e10f,.02f);
+   block(15,8,19,2.91f,2.144f,-9*p,5,4);
+   for(int z=-11;z<=11;z++)for(int x=0;x<19;x++){
+      add(2.82f+x*p,2.10f,z*p,6,heldBy(1));
+      add(2.82f+x*p,.50f,z*p,4,kFlagPinned);
+   }
+   for(int z=-11;z<=11;z++)for(int y=0;y<14;y++){
+      add(2.78f,.544f+y*p,z*p,4,kFlagPinned);
+      add(3.656f,.544f+y*p,z*p,4,kFlagPinned);
+   }
+ }
+ const float colors[7][3]={{.38f,.66f,.72f},{1,.73f,.24f},{.73f,.42f,.32f},{.25f,.84f,.76f},{.35f,.43f,.52f},{.90f,.44f,.22f},{.38f,.83f,.56f}};
+ const char* names[]={"Native truss beam","Fastened payload","Counterweight","Retractable support","Pinned stops","Linked drop platen","Interlocked shelf"};
+ for(int i=0;i<s.matCount;i++){std::copy_n(colors[i],3,s.mat[i].color);s.matName[i]=names[i];}
  s.groupStart={0};for(auto& a:g)if(!a.empty()){s.links.insert(s.links.end(),a.begin(),a.end());s.groupStart.push_back(uint32_t(s.links.size()));}
  return s;
 }
@@ -172,10 +185,11 @@ RigRecipe cascadeRecipe(int mode){
     const float rise=mode>=3?.76f:0.f;q.boxMax.y+=rise; q.drawStart={-.86f,2.14f+rise,0};q.drawTravel={0,-.308f,0};q.liftStart={.812f,2.14f+rise,0};q.liftTravel={0,-.396f,0};
     return q;
 }
-RigRecipe counterweightRecipe(bool light){
-    RigRecipe q;q.kind=Chamber::Counterweight;q.lightCounterweight=light;
+RigRecipe counterweightRecipe(bool light,bool interlock){
+    RigRecipe q;q.kind=Chamber::Counterweight;q.lightCounterweight=light;q.interlock=interlock;
     q.name=light?"Balanceworks - Light ballast":"Balanceworks - Dense ballast";
     q.boxMin={-2.5f,0,-1.f};q.boxMax={2.5f,3.5f,1.f};
+    if(interlock){q.boxMax.x=5.2f;q.name=light?"Liftworks Interlock - Light control":"Liftworks Interlock - Gravity sequence";}
     q.drawStart={-1.254f,1.324f,0};q.drawTravel={0,-1.05f,0};q.cargoShape={14,5,21};
     return q;
 }
@@ -254,7 +268,7 @@ Scene buildRigScene(const RigRecipe& q){
     if(q.kind==Chamber::Crane) return buildCrane();
     if(q.kind==Chamber::Rebound) return buildRebound();
     if(q.kind==Chamber::Cascade) return buildCascade(q.cascadeMode);
-    if(q.kind==Chamber::Counterweight) return buildCounterweight(q.lightCounterweight);
+    if(q.kind==Chamber::Counterweight) return buildCounterweight(q.lightCounterweight,q.interlock);
     validate(q);
     const bool bridge=q.kind==Chamber::Bridge,transfer=q.kind==Chamber::Transfer;
     const Vec3 end=q.drawStart;
@@ -514,7 +528,9 @@ void SlingPress::advanceCascade(){
 void SlingPress::sampleCounterweight(){
     frame_.cargo={};frame_.originalFound=frame_.inside=0;frame_.stockFound={};
     frame_.stockCenterY={};frame_.stockSpeed={};frame_.stockMinY={100.f,100.f};
+    frame_.interlockFound=frame_.interlockLow=0;frame_.interlockCenterY=frame_.interlockSpeed=0;
     for(const auto& v:particles_){
+        if(recipe_.interlock&&v.source==4&&v.material==5){++frame_.interlockFound;frame_.interlockCenterY+=v.position.y;frame_.interlockLow+=v.position.y<1.46f&&v.position.x>2.70f&&v.position.x<3.75f&&std::abs(v.position.z)<.60f;frame_.interlockSpeed=std::max(frame_.interlockSpeed,std::hypot(v.velocity.x,v.velocity.y,v.velocity.z));continue;}
         if(v.source!=1&&v.source!=2)continue;
         const unsigned n=v.source-1;const auto c=v.position;
         ++frame_.stockFound[n];frame_.stockCenterY[n]+=c.y;
@@ -523,6 +539,7 @@ void SlingPress::sampleCounterweight(){
         if(n==0){++frame_.originalFound;frame_.cargo.x+=c.x/cargoCount_;frame_.cargo.y+=c.y/cargoCount_;frame_.cargo.z+=c.z/cargoCount_;frame_.inside+=c.y>2.0f;}
     }
     for(unsigned i=0;i<2;i++)if(frame_.stockFound[i])frame_.stockCenterY[i]/=frame_.stockFound[i];
+    if(frame_.interlockFound)frame_.interlockCenterY/=frame_.interlockFound;
     frame_.speed=std::max(frame_.stockSpeed[0],frame_.stockSpeed[1]);
 }
 void SlingPress::advanceCounterweight(){
@@ -530,6 +547,7 @@ void SlingPress::advanceCounterweight(){
     SimParams p;p.boxMin=scene_.boxMin;p.boxMax=scene_.boxMax;p.dt=1.f/(60*scene_.substeps);
     p.sleeping=false;p.reproducible=true;p.airDrag=.6f;p.gripCount=1;
     p.grips[0]=scene_.grips[0];p.grips[0].center.y-=1.05f*draw_;
+    if(recipe_.interlock){p.gripCount=2;p.grips[1]=scene_.grips[1];if(frame_.interlockTripped)frame_.interlockTravel=std::min(1.f,frame_.interlockTravel+1.f/45);p.grips[1].center.x+=1.12f*frame_.interlockTravel;}
     std::copy_n(scene_.mat,kMaxMaterials,p.mat);
     sim_.step(p,scene_.substeps);sim_.snapshot(particles_);
     frame_.broken=sim_.stats().brokenLinks;
@@ -538,6 +556,10 @@ void SlingPress::advanceCounterweight(){
     // Lowering the support itself does not move either stock directly.
     frame_.restQualified=draw_>.99f&&frame_.stockFound[0]==cargoCount_&&frame_.stockFound[1]==3696&&
         frame_.inside==cargoCount_&&frame_.cargo.y>2.40f&&frame_.stockCenterY[1]<1.15f&&frame_.speed<.18f&&frame_.broken==0;
+    if(recipe_.interlock){
+        if(frame_.result==Result::Released&&frame_.restQualified)frame_.interlockTripped=true;
+        frame_.restQualified=frame_.restQualified&&frame_.interlockTripped&&frame_.interlockTravel>=1.f&&frame_.interlockFound==2280&&frame_.interlockLow==2280&&frame_.interlockCenterY<1.f&&frame_.interlockSpeed<.18f;
+    }
     if(frame_.broken){frame_.result=Result::Torn;held_=0;}
     else if(frame_.result==Result::Released){
         ++flight_;held_=frame_.restQualified?held_+1:0;

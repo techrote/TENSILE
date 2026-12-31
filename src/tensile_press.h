@@ -31,7 +31,7 @@ struct RigRecipe {
     float ribTravel=.73f;
     // Built-in Cascade Loadworks comparison: weak, reinforced, no safety net, two-stage relay, relay control.
     int cascadeMode=0;
-    bool lightCounterweight=false;
+    bool lightCounterweight=false, interlock=false;
     // Optional secondary deformable catcher, actually pinned/linked by solver.
     bool catchNet=false;
     Vec3 netOrigin{.51f,.42f,0};
@@ -41,7 +41,7 @@ struct RigRecipe {
 RigRecipe builtInRecipe(Chamber kind);
 RigRecipe workshopRecipe();
 RigRecipe cascadeRecipe(int mode=0);
-RigRecipe counterweightRecipe(bool light=false);
+RigRecipe counterweightRecipe(bool light=false,bool interlock=false);
 RigRecipe loadRecipe(const std::filesystem::path& file);
 Scene buildRigScene(const RigRecipe& recipe);
 struct Frame {
@@ -57,6 +57,9 @@ struct Frame {
     std::array<uint32_t,2> upper{}, lower{}, heldAbove{}, floorContact{}, floorEver{}, outside{}, stockFound{};
     std::array<float,2> stockMinY{},stockSpeed{},stockCenterY{};
     float upperNetMinY=0, lowerNetMinY=0;
+    bool interlockTripped=false;
+    float interlockTravel=0, interlockCenterY=0, interlockSpeed=0;
+    uint32_t interlockFound=0, interlockLow=0;
     Result result=Result::Ready;
 };
 class SlingPress {
