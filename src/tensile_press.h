@@ -24,7 +24,7 @@ struct LiftConstructionRecipe {
     bool retainer=false; // optional upper pinned guide; the moving shelf clears below it
     int floorLayers=1; // support stock below the authored top floor plane
 };
-// Optional second physical drop module; mode 0 absent, 1 linked, 2 isolated.
+// Optional second physical drop module; mode 0 absent, 1 rest-linked, 2 isolated, 3 arrival-linked, 4 unscored playground.
 struct LiftRelayRecipe {
     int mode=0, width=17, height=10;
     uint32_t dwellTicks=25;
@@ -86,6 +86,7 @@ struct Frame {
     float interlockTravel=0, interlockCenterY=0, interlockSpeed=0;
     uint32_t interlockFound=0, interlockLow=0;
     bool relayTripped=false;
+    bool interlockManual=false,relayManual=false;
     uint32_t relaySensorTicks=0,relayFound=0,relayLow=0;
     float relayTravel=0,relayCenterY=0,relaySpeed=0;
     Result result=Result::Ready;
@@ -96,6 +97,9 @@ bool liftPlatenInReceiver(const RigRecipe&,Vec3);
 bool liftPlatenSettled(const RigRecipe&,const Frame&);
 uint32_t liftRelayCount(const RigRecipe&);
 bool liftRelaySettled(const RigRecipe&,const Frame&);
+bool liftFreeform(const RigRecipe&);
+bool liftPlatenArrived(const RigRecipe&,const Frame&);
+bool commandLiftDrop(const RigRecipe&,Frame&,unsigned module);
 void updateLiftRelayLatch(const RigRecipe&,Frame&);
 float advanceLiftRelayTravel(const RigRecipe&,const Frame&);
 bool liftSensorQualified(const RigRecipe&,const Frame&,float draw,uint32_t cargoCount);
@@ -129,6 +133,7 @@ public:
     void reset();
     void drawBy(float delta);
     void setDraw(float value);
+    bool manualLiftDrop(unsigned module){return commandLiftDrop(recipe_,frame_,module);}
     void release();
     bool reopen();
     void setLift(float value);

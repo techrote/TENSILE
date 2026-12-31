@@ -76,7 +76,7 @@ public:
         case LiftField::GuardMask:integer(c.guardMask,0,3);break;
         case LiftField::Retainer:c.retainer=direction>0;break;
         case LiftField::FloorLayers:integer(c.floorLayers,1,4);break;
-        case LiftField::RelayMode:integer(next.liftRelay.mode,0,2);break;
+        case LiftField::RelayMode:integer(next.liftRelay.mode,0,4);break;
         case LiftField::RelayWidth:integer(next.liftRelay.width,5,17);break;
         case LiftField::RelayHeight:integer(next.liftRelay.height,2,12);break;
         case LiftField::RelayDwell:integer(next.liftRelay.dwellTicks,1,120,5);break;

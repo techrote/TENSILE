@@ -275,7 +275,32 @@ int main(int argc,char** argv) try {
     require(workshop.adjust(LiftField::RelayHeight,1)&&workshop.preview().pos.size()==linkedCount+17*21&&workshop.preview().links.size()>linkedLinks,"B width and height are actual native construction");
     const auto relayEncoded=workshop.encoded();{std::ofstream out(file);out<<relayEncoded;}
     auto relayReopened=loadRecipe(file);std::filesystem::remove(file);require(encodeLiftworksRecipe(relayReopened)==relayEncoded&&liftRelayCount(relayReopened)==17*11*21,"relay recipe roundtrip");
-    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay 3 17 10 25\n");
+    auto arrival=linked;arrival.liftRelay.mode=3;
+    auto freeform=linked;freeform.liftRelay.mode=4;
+    require(liftFreeform(freeform)&&!liftFreeform(arrival),"only explicit playground is unscored");
+    workshop.replace(arrival);
+    require(workshop.preview().source==ls.source&&workshop.preview().links.size()==ls.links.size(),"arrival uses identical physical stock");
+    require(workshop.adjust(LiftField::RelayMode,1)&&workshop.recipe().liftRelay.mode==4&&workshop.preview().source==ls.source,"playground selectable without replacing native topology");
+    auto fm=Frame{};fm.result=Result::Released;fm.interlockTripped=true;fm.interlockFound=liftPlatenCount(arrival);fm.interlockLow=(fm.interlockFound+3)/4-1;
+    for(int i=0;i<30;++i)updateLiftRelayLatch(arrival,fm);
+    require(!fm.relayTripped&&fm.relaySensorTicks==0,"below-quarter arrival cannot fire");
+    fm.interlockLow++;for(int i=0;i<24;++i)updateLiftRelayLatch(arrival,fm);
+    require(!fm.relayTripped&&fm.relaySensorTicks==24&&!liftPlatenSettled(arrival,fm),"moving arrival accrues distinct physical dwell");
+    fm.interlockFound--;updateLiftRelayLatch(arrival,fm);require(fm.relaySensorTicks==0,"incomplete A census cancels arrival dwell");
+    fm.interlockFound++;for(int i=0;i<25;++i)updateLiftRelayLatch(arrival,fm);
+    require(fm.relayTripped&&advanceLiftRelayTravel(arrival,fm)>0&&!liftPlatenSettled(arrival,fm),"arrival triggers B before A rests");
+    auto sandbox=Frame{};require(!commandLiftDrop(arrival,sandbox,0)&&!commandLiftDrop(freeform,sandbox,2),"manual actuator limited to playground and valid module");
+    require(commandLiftDrop(freeform,sandbox,1)&&sandbox.relayManual&&!sandbox.interlockTripped&&sandbox.relaySensorTicks==0&&advanceLiftRelayTravel(freeform,sandbox)>0,"manual B first with no fabricated observations");
+    require(!commandLiftDrop(freeform,sandbox,1)&&commandLiftDrop(freeform,sandbox,0)&&sandbox.interlockManual&&advanceShelfTravel(freeform.liftSensor,sandbox)>0,"independent one-shot manual A and B");
+    sandbox=Frame{};sandbox.interlockTripped=true;sandbox.interlockFound=liftPlatenCount(freeform);sandbox.interlockLow=sandbox.interlockFound;
+    for(int i=0;i<30;++i)updateLiftRelayLatch(freeform,sandbox);
+    require(!sandbox.relayTripped,"playground automatic link remains disarmed");
+    sandbox.result=Result::Released;for(int i=0;i<25;++i)updateLiftRelayLatch(freeform,sandbox);
+    require(sandbox.relayTripped&&!sandbox.relayManual,"armed playground can automatically cascade");
+    const auto freeEncoded=workshop.encoded();{std::ofstream out(file);out<<freeEncoded;}
+    auto freeReopen=loadRecipe(file);std::filesystem::remove(file);require(liftFreeform(freeReopen)&&encodeLiftworksRecipe(freeReopen)==freeEncoded,"playground recipe persists");
+    std::cout<<"Arrival / freeform: exact physical stocks, early threshold, census/dwell negatives, manual overrides, arming and save roundtrip passed.\n";
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay 5 17 10 25\n");
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay 1 18 10 25\n");
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay 1 17 10 0\n");
     invalidRecipe(bad,"tensile 1\ntemplate workshop\nrelay 1 17 10 25\n");

@@ -37,7 +37,7 @@ void validateLiftworks(const RigRecipe& q){
     require(c.guardRows>=1&&c.guardRows<=18&&c.guardMask>=0&&c.guardMask<=3,"Invalid receiver guard layout");
     require(c.floorLayers>=1&&c.floorLayers<=4,"Invalid receiver floor layers");
     const auto& relay=q.liftRelay;
-    require(relay.mode>=0&&relay.mode<=2&&relay.width>=5&&relay.width<=17&&relay.height>=2&&relay.height<=12&&relay.dwellTicks>=1&&relay.dwellTicks<=120,"Invalid relay construction or link");
+    require(relay.mode>=0&&relay.mode<=4&&relay.width>=5&&relay.width<=17&&relay.height>=2&&relay.height<=12&&relay.dwellTicks>=1&&relay.dwellTicks<=120,"Invalid relay construction or link");
     require(!q.name.empty()&&q.name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_ .")==std::string::npos,"Invalid Liftworks name");
 }
 void validate(const RigRecipe& q){
@@ -363,13 +363,27 @@ bool liftRelaySettled(const RigRecipe& q,const Frame& f){
     const auto n=liftRelayCount(q);
     return n&&f.relayTripped&&f.relayTravel>=1.f&&f.relayFound==n&&f.relayLow==n&&f.relayCenterY<1.f&&f.relaySpeed<.18f;
 }
+bool liftFreeform(const RigRecipe& q){return q.interlock&&q.liftRelay.mode==4;}
+bool liftPlatenArrived(const RigRecipe& q,const Frame& f){
+    const auto n=liftPlatenCount(q);
+    return n&&f.interlockTripped&&f.interlockFound==n&&f.interlockLow>=(n+3)/4;
+}
+bool commandLiftDrop(const RigRecipe& q,Frame& f,unsigned module){
+    if(!liftFreeform(q)||module>1) return false;
+    auto& tripped=module?f.relayTripped:f.interlockTripped;
+    auto& manual=module?f.relayManual:f.interlockManual;
+    auto& ticks=module?f.relaySensorTicks:f.interlockSensorTicks;
+    if(tripped)return false;
+    tripped=true;manual=true;ticks=0;return true;
+}
 void updateLiftRelayLatch(const RigRecipe& q,Frame& f){
     if(f.relayTripped)return;
-    if(q.liftRelay.mode!=1||f.result!=Result::Released||f.broken||!liftPlatenSettled(q,f)){f.relaySensorTicks=0;return;}
+    const bool observed=q.liftRelay.mode==1?liftPlatenSettled(q,f):(q.liftRelay.mode==3||q.liftRelay.mode==4)&&liftPlatenArrived(q,f);
+    if(f.result!=Result::Released||f.broken||!observed){f.relaySensorTicks=0;return;}
     if(++f.relaySensorTicks>=q.liftRelay.dwellTicks)f.relayTripped=true;
 }
 float advanceLiftRelayTravel(const RigRecipe& q,const Frame& f){
-    return q.liftRelay.mode==1&&f.relayTripped?std::min(1.f,f.relayTravel+1.f/75.f):f.relayTravel;
+    return (q.liftRelay.mode==1||q.liftRelay.mode==3||q.liftRelay.mode==4)&&f.relayTripped?std::min(1.f,f.relayTravel+1.f/75.f):f.relayTravel;
 }
 bool liftSensorQualified(const RigRecipe& q,const Frame& f,float draw,uint32_t cargoCount){
     const auto a=q.interlock?q.liftSensor:LiftSensorRecipe{};
@@ -494,9 +508,9 @@ void SlingPress::reset() {
 }
 void SlingPress::drawBy(float delta) { setDraw(desired_+delta); }
 void SlingPress::setDraw(float value) {
-    if (frame_.result!=Result::Ready && frame_.result!=Result::Drawing) return;
+    if (frame_.result!=Result::Ready && frame_.result!=Result::Drawing && !(liftFreeform(recipe_)&&frame_.result==Result::Released)) return;
     desired_=(chamber_==Chamber::Transfer||chamber_==Chamber::Rebound||chamber_==Chamber::Cascade||chamber_==Chamber::Counterweight||chamber_==Chamber::Crane)?std::clamp(value,0.f,1.f):std::clamp(value,-.20f,1.55f);
-    frame_.result=Result::Drawing;
+    if(frame_.result!=Result::Released)frame_.result=Result::Drawing;
 }
 std::vector<uint32_t> SlingPress::brokenMask() {
     std::vector<uint32_t> result((scene_.links.size()+31)/32);
@@ -691,6 +705,7 @@ void SlingPress::advanceCounterweight(){
         frame_.restQualified=frame_.restQualified&&liftPlatenSettled(recipe_,frame_);
         if(recipe_.liftRelay.mode){updateLiftRelayLatch(recipe_,frame_);frame_.restQualified=frame_.restQualified&&liftRelaySettled(recipe_,frame_);}
     }
+    if(liftFreeform(recipe_)){frame_.restQualified=false;frame_.settleTicks=0;held_=0;return;}
     if(frame_.broken){frame_.result=Result::Torn;held_=0;}
     else if(frame_.result==Result::Released){
         ++flight_;held_=frame_.restQualified?held_+1:0;
