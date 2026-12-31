@@ -10,7 +10,7 @@ namespace tensile {
 // GPU state mutation. The same validated recipe is used for preview and launch.
 enum class LiftField { Ballast, MinHeight, CentreHeight, MaxBallastHeight,
     MaxSpeed, Dwell, ShelfTravel, ShelfTicks, Width, Height, Depth,
-    Floor, GuardRows, GuardMask, Retainer, FloorLayers, Count };
+    Floor, GuardRows, GuardMask, Retainer, FloorLayers, RelayMode, RelayWidth, RelayHeight, RelayDwell, Count };
 
 inline RigRecipe liftWorkshopStarter(){
     auto q=counterweightRecipe(false,true);
@@ -39,7 +39,7 @@ public:
         auto next=buildRigScene(q);
         size_t active=std::count_if(next.phase.begin(),next.phase.end(),
             [](uint32_t phase){return (phase&kFlagPinned)==0;});
-        q_=q;preview_=std::move(next);active_=active;
+        q_=q;q_.boxMax.x=next.boxMax.x;preview_=std::move(next);active_=active;
     }
     std::string encoded() const {return encodeLiftworksRecipe(q_);}
     bool adjust(LiftField field,int direction){
@@ -76,6 +76,10 @@ public:
         case LiftField::GuardMask:integer(c.guardMask,0,3);break;
         case LiftField::Retainer:c.retainer=direction>0;break;
         case LiftField::FloorLayers:integer(c.floorLayers,1,4);break;
+        case LiftField::RelayMode:integer(next.liftRelay.mode,0,2);break;
+        case LiftField::RelayWidth:integer(next.liftRelay.width,5,17);break;
+        case LiftField::RelayHeight:integer(next.liftRelay.height,2,12);break;
+        case LiftField::RelayDwell:integer(next.liftRelay.dwellTicks,1,120,5);break;
         default:return false;
         }
         if(encodeLiftworksRecipe(next)==encoded())return false;

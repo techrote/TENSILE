@@ -253,6 +253,33 @@ int main(int argc,char** argv) try {
     auto sensorOnly=workshop.recipe();auto oldSource=workshop.preview().source;
     require(workshop.adjust(LiftField::Dwell,1)&&workshop.adjust(LiftField::ShelfTicks,1),"staged authored sensor and actuator parameters");
     require(workshop.preview().source==oldSource&&workshop.recipe().liftSensor.dwellTicks==sensorOnly.liftSensor.dwellTicks+5&&workshop.recipe().liftSensor.shelfTicks==sensorOnly.liftSensor.shelfTicks+5,"sensor edit does not alter stock identities");
+    // Relay module uses distinct finite stock, links and grip, with geometry-identical disconnected control.
+    auto linked=liftWorkshopStarter();linked.liftRelay.mode=1;
+    auto split=linked;split.liftRelay.mode=2;
+    auto ls=buildRigScene(linked),ns=buildRigScene(split);
+    require(liftRelayCount(linked)==3570&&stock(ls,5)==3570&&ls.grips.size()==3&&ls.matCount==8,"independent relay stock, shelf and material");
+    require(ls.pos.size()==ns.pos.size()&&ls.phase==ns.phase&&ls.source==ns.source&&ls.groupStart==ns.groupStart&&ls.links.size()==ns.links.size(),"matched isolated relay geometry");
+    for(size_t i=0;i<ls.pos.size();++i)require(ls.pos[i].x==ns.pos[i].x&&ls.pos[i].y==ns.pos[i].y&&ls.pos[i].z==ns.pos[i].z&&ls.pos[i].w==ns.pos[i].w,"matched positions");
+    for(size_t i=0;i<ls.links.size();++i){const auto a=ls.links[i],b=ns.links[i];require(a.a==b.a&&a.b==b.b&&a.material==b.material&&a.rest==b.rest,"matched exact links");}
+    sceneContract(linked,1470,3696);
+    auto fl=Frame{};fl.result=Result::Released;fl.interlockTripped=true;fl.interlockTravel=1;fl.interlockFound=2280;fl.interlockLow=2280;fl.interlockCenterY=.84f;fl.interlockSpeed=.01f;
+    for(int i=0;i<24;++i)updateLiftRelayLatch(linked,fl);
+    require(!fl.relayTripped&&fl.relaySensorTicks==24,"B cannot trigger before complete A rest dwell");
+    fl.interlockLow--;updateLiftRelayLatch(linked,fl);require(fl.relaySensorTicks==0,"one missing A grain clears B dwell");fl.interlockLow++;
+    for(int i=0;i<25;++i)updateLiftRelayLatch(split,fl);require(!fl.relayTripped&&fl.relaySensorTicks==0&&advanceLiftRelayTravel(split,fl)==0,"disconnected module never actuates");
+    for(int i=0;i<25;++i)updateLiftRelayLatch(linked,fl);require(fl.relayTripped&&advanceLiftRelayTravel(linked,fl)>0,"B qualified by original A rest");
+    require(!liftRelaySettled(linked,fl),"relay trip alone cannot pass");
+    fl.relayTravel=1;fl.relayFound=fl.relayLow=3570;fl.relayCenterY=.84f;fl.relaySpeed=.03f;require(liftRelaySettled(linked,fl),"B own native rest required");
+    fl.relayFound--;require(!liftRelaySettled(linked,fl),"missing B stock cannot complete");
+    workshop.replace(linked);auto linkedCount=workshop.preview().pos.size();auto linkedLinks=workshop.preview().links.size();
+    require(workshop.adjust(LiftField::RelayHeight,1)&&workshop.preview().pos.size()==linkedCount+17*21&&workshop.preview().links.size()>linkedLinks,"B width and height are actual native construction");
+    const auto relayEncoded=workshop.encoded();{std::ofstream out(file);out<<relayEncoded;}
+    auto relayReopened=loadRecipe(file);std::filesystem::remove(file);require(encodeLiftworksRecipe(relayReopened)==relayEncoded&&liftRelayCount(relayReopened)==17*11*21,"relay recipe roundtrip");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay 3 17 10 25\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay 1 18 10 25\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay 1 17 10 0\n");
+    invalidRecipe(bad,"tensile 1\ntemplate workshop\nrelay 1 17 10 25\n");
+    std::cout<<"Relay A+B: "<<linkedCount<<" particles / "<<linkedLinks<<" links / 3570 distinct B stock; exact isolated control.\n";
     auto minBound=workshop.recipe();minBound.liftSensor.payloadMinY=minBound.liftSensor.payloadCenterY=2.401f;
     workshop.replace(minBound);require(!workshop.adjust(LiftField::MinHeight,1)&&!workshop.adjust(LiftField::CentreHeight,-1),"imported non-centimetre coupled sensor bounds refuse impossible edit");
     auto extreme=liftWorkshopStarter();extreme.liftConstruction.platenShape={17,12,21};extreme.liftConstruction.floorLayers=4;extreme.liftConstruction.guardRows=18;

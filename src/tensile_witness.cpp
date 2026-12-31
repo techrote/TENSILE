@@ -7,6 +7,26 @@
 using namespace tensile;
 int main(int argc,char** argv) try {
     setFatalQuiet(true);
+    if(argc>1&&std::string_view(argv[1])=="liftworks-relay"){
+        bool ok=true;
+        for(int mode:{1,2}){
+            auto q=counterweightRecipe(false,true);q.liftSensor.dwellTicks=45;q.liftSensor.shelfTicks=75;q.liftConstruction.retainer=true;q.liftConstruction.floorLayers=3;q.liftRelay.mode=mode;
+            SlingPress g(q);int a=-1,b=-1,alow=-1,blow=-1;uint32_t aDwell=0;
+            std::printf("mode=%d stockA=%u stockB=%u particles=%zu links=%zu\n",mode,liftPlatenCount(q),liftRelayCount(q),g.scene().pos.size(),g.scene().links.size());
+            for(int t=0;t<70;++t)g.advance();g.setDraw(1);for(int t=0;t<270;++t)g.advance();
+            auto f=g.frame();ok&=!f.interlockTripped&&!f.relayTripped&&f.relayTravel==0&&f.relayFound==liftRelayCount(q)&&f.relayLow==0;
+            g.release();
+            for(int t=0;t<1210;++t){g.advance();f=g.frame();if(a<0&&f.interlockTripped)a=t;if(alow<0&&f.interlockLow==liftPlatenCount(q))alow=t;
+                if(!f.relayTripped)aDwell=liftPlatenSettled(q,f)?aDwell+1:0;
+                if(b<0&&f.relayTripped){b=t;ok&=aDwell+1>=q.liftRelay.dwellTicks&&liftPlatenSettled(q,f);}if(blow<0&&f.relayLow)blow=t;
+                if(t%120==0||int(f.result)>=int(Result::Seated)){std::printf("t=%d state=%d A=%u@%.3f travel=%.3f B=%u@%.3f travel=%.3f Bspeed=%.3f Bsensor=%u events=%d/%d/%d/%d bad=%u broken=%u\n",t,int(f.result),f.interlockLow,f.interlockCenterY,f.interlockTravel,f.relayLow,f.relayCenterY,f.relayTravel,f.relaySpeed,f.relaySensorTicks,a,alow,b,blow,g.stats().badParticles,f.broken);std::fflush(stdout);}
+                if(int(f.result)>=int(Result::Seated))break;
+            }
+            ok&=g.stats().badParticles==0&&f.broken==0&&f.interlockFound==liftPlatenCount(q)&&f.interlockLow==liftPlatenCount(q)&&f.relayFound==liftRelayCount(q)&&a>=0&&alow>a;
+            ok&=mode==1?(f.result==Result::Seated&&b>alow&&blow>b&&f.relayLow==liftRelayCount(q)&&f.settleTicks==requiredSettledTicks):(f.result==Result::Missed&&b<0&&blow<0&&f.relayTravel==0&&f.relayCenterY>2.f);
+            g.reset();f=g.frame();ok&=!f.relayTripped&&f.relayLow==0&&f.relayFound==liftRelayCount(q)&&f.relayTravel==0&&f.relaySensorTicks==0;
+        }return ok?0:1;
+    }
     const bool unretained=argc==3&&std::string_view(argv[1])=="interlock-unretained";
     if(unretained||(argc==4&&std::string_view(argv[1])=="interlock-recipe")){
         bool ok=true;
