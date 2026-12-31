@@ -36,6 +36,8 @@ void validateLiftworks(const RigRecipe& q){
     require(std::isfinite(c.floorY)&&c.floorY>=.20f&&c.floorY<=1.15f,"Receiver floor outside fixture clearance");
     require(c.guardRows>=1&&c.guardRows<=18&&c.guardMask>=0&&c.guardMask<=3,"Invalid receiver guard layout");
     require(c.floorLayers>=1&&c.floorLayers<=4,"Invalid receiver floor layers");
+    const auto& relay=q.liftRelay;
+    require(relay.mode>=0&&relay.mode<=2&&relay.width>=5&&relay.width<=17&&relay.height>=2&&relay.height<=12&&relay.dwellTicks>=1&&relay.dwellTicks<=120,"Invalid relay construction or link");
     require(!q.name.empty()&&q.name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_ .")==std::string::npos,"Invalid Liftworks name");
 }
 void validate(const RigRecipe& q){
@@ -119,9 +121,10 @@ Scene buildCascade(int variant){
  s.groupStart={0};for(auto& g:gs)if(!g.empty()){s.links.insert(s.links.end(),g.begin(),g.end());s.groupStart.push_back(uint32_t(s.links.size()));}return s;
 }
 
-Scene buildCounterweight(bool light,bool interlock,const LiftConstructionRecipe& c){
+Scene buildCounterweight(bool light,bool interlock,const LiftConstructionRecipe& c,const LiftRelayRecipe& relay){
  Scene s;s.boxMin={-2.5f,0,-1.0f};s.boxMax={2.5f,3.5f,1.0f};s.substeps=16;s.matCount=5;s.grips={{{-1.60f,1.43f,0}}}; 
- if(interlock){s.boxMax.x=5.2f;s.matCount=7;s.grips.push_back({{3.22f,2.10f,0}});}
+  if(interlock){s.boxMax.x=5.2f;s.matCount=7;s.grips.push_back({{3.22f,2.10f,0}});}
+  if(interlock&&relay.mode){s.boxMax.x+=liftRelayOffset;s.matCount=8;s.grips.push_back({{3.22f+liftRelayOffset,2.10f,0}});}
  constexpr int nx=81, ny=7,nz=21;constexpr float p=.044f,r=.022f,cy=1.50f;
  std::array<std::vector<Link>,64> g;std::vector<uint64_t> used;
  auto mat=[&](int i,float d,float st,float fr){s.mat[i].density=d;s.mat[i].linkStiffness=st;s.mat[i].friction=fr;s.mat[i].linkDamping=.08f;s.mat[i].linkBreak=0;};
@@ -169,11 +172,30 @@ Scene buildCounterweight(bool light,bool interlock,const LiftConstructionRecipe&
    }
    // Physical upper guide restrains a platen carried sideways by a slowly withdrawing shelf.
    // Its lowest centres clear the shelf sweep; stock is still entirely free to fall.
-   if(c.retainer)for(int z=-11;z<=11;z++)for(int y=0;y<13;y++)
-      add(3.656f,2.19f+y*p,z*p,4,kFlagPinned);
- }
- const float colors[7][3]={{.38f,.66f,.72f},{1,.73f,.24f},{.73f,.42f,.32f},{.25f,.84f,.76f},{.35f,.43f,.52f},{.90f,.44f,.22f},{.38f,.83f,.56f}};
- const char* names[]={"Native truss beam","Fastened payload","Counterweight","Retractable support","Pinned stops","Linked drop platen","Interlocked shelf"};
+    if(c.retainer)for(int z=-11;z<=11;z++)for(int y=0;y<13;y++)
+       add(3.656f,2.19f+y*p,z*p,4,kFlagPinned);
+    // A second module is a distinct stock and native grip, not a painted duplicate.
+    // It has its own reinforced floor/guards. The source-4 receiver observation
+    // is the only input to the optional source-5 actuator link.
+    if(relay.mode){
+      const float dx=liftRelayOffset;
+      mat(7,1.2f,1e10f,.08f);
+      block(relay.width,relay.height,21,dx+2.91f+(15-relay.width)*.5f*p,2.144f,-10*p,7,5);
+      for(int z=-11;z<=11;z++)for(int x=0;x<19;x++){
+        add(dx+2.82f+x*p,2.10f,z*p,6,heldBy(2));
+        for(int l=0;l<3;l++)add(dx+2.82f+x*p,.50f-l*p,z*p,4,kFlagPinned);
+      }
+      for(int z=-11;z<=11;z++){
+        for(int y=0;y<14;y++){
+          add(dx+2.78f,.544f+y*p,z*p,4,kFlagPinned);
+          add(dx+3.656f,.544f+y*p,z*p,4,kFlagPinned);
+        }
+        for(int y=0;y<13;y++)add(dx+3.656f,2.19f+y*p,z*p,4,kFlagPinned);
+      }
+    }
+  }
+ const float colors[8][3]={{.38f,.66f,.72f},{1,.73f,.24f},{.73f,.42f,.32f},{.25f,.84f,.76f},{.35f,.43f,.52f},{.90f,.44f,.22f},{.38f,.83f,.56f},{.86f,.73f,.31f}};
+ const char* names[]={"Native truss beam","Fastened payload","Counterweight","Retractable support","Pinned stops","Linked drop platen","Interlocked shelf","Relay drop stock"};
  for(int i=0;i<s.matCount;i++){std::copy_n(colors[i],3,s.mat[i].color);s.matName[i]=names[i];}
  s.groupStart={0};for(auto& a:g)if(!a.empty()){s.links.insert(s.links.end(),a.begin(),a.end());s.groupStart.push_back(uint32_t(s.links.size()));}
  return s;
@@ -279,6 +301,7 @@ RigRecipe loadRecipe(const std::filesystem::path& file){
             else if(key=="catcher"){auto& c=q.liftConstruction;ok=bool(row>>c.floorY>>c.guardRows>>c.guardMask);}
             else if(key=="retainer"){int active=0;ok=bool(row>>active)&&(active==0||active==1);q.liftConstruction.retainer=active==1;}
             else if(key=="floor_layers")ok=bool(row>>q.liftConstruction.floorLayers);
+            else if(key=="relay"){auto& r=q.liftRelay;ok=bool(row>>r.mode>>r.width>>r.height>>r.dwellTicks);}
             else fail("unsupported Liftworks field");
         }
         else if(key=="bounds")ok=vec(q.boxMin)&&vec(q.boxMax);
@@ -302,7 +325,7 @@ RigRecipe loadRecipe(const std::filesystem::path& file){
         std::string extra;if(!ok||(row>>extra))fail("invalid field values");
     }
     require(header&&templ,"Recipe is missing version or template");
-    if(q.interlock)validateLiftworks(q);else validate(q);return q;
+    if(q.interlock){validateLiftworks(q);if(q.liftRelay.mode)q.boxMax.x=5.2f+liftRelayOffset;}else validate(q);return q;
 }
 std::string encodeLiftworksRecipe(const RigRecipe& q){
     validateLiftworks(q);
@@ -317,6 +340,8 @@ std::string encodeLiftworksRecipe(const RigRecipe& q){
        <<"\ncatcher "<<c.floorY<<' '<<c.guardRows<<' '<<c.guardMask<<'\n';
     if(c.retainer)out<<"retainer 1\n";
     if(c.floorLayers!=1)out<<"floor_layers "<<c.floorLayers<<'\n';
+    const auto& r=q.liftRelay;
+    if(r.mode||r.width!=17||r.height!=10||r.dwellTicks!=25)out<<"relay "<<r.mode<<' '<<r.width<<' '<<r.height<<' '<<r.dwellTicks<<'\n';
     return out.str();
 }
 uint32_t liftPlatenCount(const RigRecipe& q){
@@ -332,6 +357,19 @@ bool liftPlatenSettled(const RigRecipe& q,const Frame& f){
     const auto count=liftPlatenCount(q);
     return count>0&&f.interlockTripped&&f.interlockTravel>=1.f&&f.interlockFound==count&&f.interlockLow==count&&
         f.interlockCenterY<1.f+(q.liftConstruction.floorY-.50f)&&f.interlockSpeed<.18f;
+}
+uint32_t liftRelayCount(const RigRecipe& q){return q.interlock&&q.liftRelay.mode?uint32_t(q.liftRelay.width*q.liftRelay.height*21):0;}
+bool liftRelaySettled(const RigRecipe& q,const Frame& f){
+    const auto n=liftRelayCount(q);
+    return n&&f.relayTripped&&f.relayTravel>=1.f&&f.relayFound==n&&f.relayLow==n&&f.relayCenterY<1.f&&f.relaySpeed<.18f;
+}
+void updateLiftRelayLatch(const RigRecipe& q,Frame& f){
+    if(f.relayTripped)return;
+    if(q.liftRelay.mode!=1||f.result!=Result::Released||f.broken||!liftPlatenSettled(q,f)){f.relaySensorTicks=0;return;}
+    if(++f.relaySensorTicks>=q.liftRelay.dwellTicks)f.relayTripped=true;
+}
+float advanceLiftRelayTravel(const RigRecipe& q,const Frame& f){
+    return q.liftRelay.mode==1&&f.relayTripped?std::min(1.f,f.relayTravel+1.f/75.f):f.relayTravel;
 }
 bool liftSensorQualified(const RigRecipe& q,const Frame& f,float draw,uint32_t cargoCount){
     const auto a=q.interlock?q.liftSensor:LiftSensorRecipe{};
@@ -351,7 +389,7 @@ Scene buildRigScene(const RigRecipe& q){
     if(q.kind==Chamber::Crane) return buildCrane();
     if(q.kind==Chamber::Rebound) return buildRebound();
     if(q.kind==Chamber::Cascade) return buildCascade(q.cascadeMode);
-    if(q.kind==Chamber::Counterweight){if(q.interlock)validateLiftworks(q);return buildCounterweight(q.lightCounterweight,q.interlock,q.liftConstruction);}
+    if(q.kind==Chamber::Counterweight){if(q.interlock)validateLiftworks(q);return buildCounterweight(q.lightCounterweight,q.interlock,q.liftConstruction,q.liftRelay);}
     validate(q);
     const bool bridge=q.kind==Chamber::Bridge,transfer=q.kind==Chamber::Transfer;
     const Vec3 end=q.drawStart;
@@ -437,6 +475,7 @@ Scene buildRigScene(const RigRecipe& q){
 #ifndef TENSILE_RECIPE_ONLY
 SlingPress::SlingPress(Chamber chamber):SlingPress(builtInRecipe(chamber)) {}
 SlingPress::SlingPress(const RigRecipe& recipe):recipe_(recipe),chamber_(recipe.kind),cargoCount_(recipe.kind==Chamber::Cascade?cascadeLightCount+cascadeHeavyCount:countCargo(recipe)),scene_(buildRigScene(recipe)) {
+    if(recipe_.interlock&&recipe_.liftRelay.mode)recipe_.boxMax.x=scene_.boxMax.x;
     sim_.load(scene_,true);
     sim_.snapshot(particles_);
     frame_.originalFound=uint32_t(std::count_if(particles_.begin(),particles_.end(),[&](const auto& p){return isOriginalCargo(p,chamber_);}));
@@ -612,8 +651,14 @@ void SlingPress::sampleCounterweight(){
     frame_.cargo={};frame_.originalFound=frame_.inside=0;frame_.stockFound={};
     frame_.stockCenterY={};frame_.stockSpeed={};frame_.stockMinY={100.f,100.f};
     frame_.interlockFound=frame_.interlockLow=0;frame_.interlockCenterY=frame_.interlockSpeed=0;
+    frame_.relayFound=frame_.relayLow=0;frame_.relayCenterY=frame_.relaySpeed=0;
     for(const auto& v:particles_){
         if(recipe_.interlock&&v.source==4&&v.material==5){++frame_.interlockFound;frame_.interlockCenterY+=v.position.y;frame_.interlockLow+=liftPlatenInReceiver(recipe_,v.position);frame_.interlockSpeed=std::max(frame_.interlockSpeed,std::hypot(v.velocity.x,v.velocity.y,v.velocity.z));continue;}
+        if(recipe_.interlock&&recipe_.liftRelay.mode&&v.source==5&&v.material==7){
+            ++frame_.relayFound;frame_.relayCenterY+=v.position.y;
+            frame_.relayLow+=v.position.y>.50f&&v.position.y<1.46f&&v.position.x>2.70f+liftRelayOffset&&v.position.x<3.75f+liftRelayOffset&&std::abs(v.position.z)<.60f;
+            frame_.relaySpeed=std::max(frame_.relaySpeed,std::hypot(v.velocity.x,v.velocity.y,v.velocity.z));continue;
+        }
         if(v.source!=1&&v.source!=2)continue;
         const unsigned n=v.source-1;const auto c=v.position;
         ++frame_.stockFound[n];frame_.stockCenterY[n]+=c.y;
@@ -623,6 +668,7 @@ void SlingPress::sampleCounterweight(){
     }
     for(unsigned i=0;i<2;i++)if(frame_.stockFound[i])frame_.stockCenterY[i]/=frame_.stockFound[i];
     if(frame_.interlockFound)frame_.interlockCenterY/=frame_.interlockFound;
+    if(frame_.relayFound)frame_.relayCenterY/=frame_.relayFound;
     frame_.speed=std::max(frame_.stockSpeed[0],frame_.stockSpeed[1]);
 }
 void SlingPress::advanceCounterweight(){
@@ -630,7 +676,9 @@ void SlingPress::advanceCounterweight(){
     SimParams p;p.boxMin=scene_.boxMin;p.boxMax=scene_.boxMax;p.dt=1.f/(60*scene_.substeps);
     p.sleeping=false;p.reproducible=true;p.airDrag=.6f;p.gripCount=1;
     p.grips[0]=scene_.grips[0];p.grips[0].center.y-=1.05f*draw_;
-    if(recipe_.interlock){p.gripCount=2;p.grips[1]=scene_.grips[1];frame_.interlockTravel=advanceShelfTravel(recipe_.liftSensor,frame_);p.grips[1].center.x+=recipe_.liftSensor.shelfDistance*frame_.interlockTravel;}
+    if(recipe_.interlock){p.gripCount=2;p.grips[1]=scene_.grips[1];frame_.interlockTravel=advanceShelfTravel(recipe_.liftSensor,frame_);p.grips[1].center.x+=recipe_.liftSensor.shelfDistance*frame_.interlockTravel;
+        if(recipe_.liftRelay.mode){p.gripCount=3;p.grips[2]=scene_.grips[2];frame_.relayTravel=advanceLiftRelayTravel(recipe_,frame_);p.grips[2].center.x+=1.12f*frame_.relayTravel;}
+    }
     std::copy_n(scene_.mat,kMaxMaterials,p.mat);
     sim_.step(p,scene_.substeps);sim_.snapshot(particles_);
     frame_.broken=sim_.stats().brokenLinks;
@@ -641,12 +689,13 @@ void SlingPress::advanceCounterweight(){
     if(recipe_.interlock){
         updateLiftSensorLatch(recipe_.liftSensor,frame_,frame_.restQualified);
         frame_.restQualified=frame_.restQualified&&liftPlatenSettled(recipe_,frame_);
+        if(recipe_.liftRelay.mode){updateLiftRelayLatch(recipe_,frame_);frame_.restQualified=frame_.restQualified&&liftRelaySettled(recipe_,frame_);}
     }
     if(frame_.broken){frame_.result=Result::Torn;held_=0;}
     else if(frame_.result==Result::Released){
         ++flight_;held_=frame_.restQualified?held_+1:0;
         if(held_>=requiredSettledTicks)frame_.result=Result::Seated;
-        else if(flight_>720)frame_.result=Result::Missed;
+        else if(flight_>(recipe_.liftRelay.mode?1200:720))frame_.result=Result::Missed;
     }
     frame_.settleTicks=uint32_t(held_);
 }

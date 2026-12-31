@@ -12,7 +12,7 @@ target_link_libraries(tensile-core PUBLIC CUDA::cudart_static)
 add_executable(tensile-witness ${SRC}/tensile_witness.cpp)
 target_link_libraries(tensile-witness PRIVATE tensile-core)
 add_executable(tensile-play WIN32 ${SRC}/tensile_view.cpp)
-target_link_libraries(tensile-play PRIVATE tensile-core gdi32 user32 shell32)
+target_link_libraries(tensile-play PRIVATE tensile-core gdi32 user32 shell32 comdlg32)
 enable_testing()
 add_test(NAME native-sling-press COMMAND tensile-witness)
 set_tests_properties(native-sling-press PROPERTIES LABELS GPU)
@@ -59,3 +59,9 @@ set_tests_properties(native-liftworks-construction PROPERTIES LABELS GPU)
 add_test(NAME native-liftworks-unretained COMMAND tensile-witness interlock-unretained
     "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tensile/liftworks-delayed.tensile")
 set_tests_properties(native-liftworks-unretained PROPERTIES LABELS GPU)
+
+add_test(NAME native-liftworks-workshop COMMAND tensile-play --workshop-witness "${CMAKE_CURRENT_BINARY_DIR}/liftworks-workshop-witness")
+set_tests_properties(native-liftworks-workshop PROPERTIES LABELS GPU)
+
+add_test(NAME native-liftworks-linked-relay COMMAND tensile-witness liftworks-relay)
+set_tests_properties(native-liftworks-linked-relay PROPERTIES LABELS GPU)

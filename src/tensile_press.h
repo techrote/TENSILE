@@ -24,6 +24,12 @@ struct LiftConstructionRecipe {
     bool retainer=false; // optional upper pinned guide; the moving shelf clears below it
     int floorLayers=1; // support stock below the authored top floor plane
 };
+// Optional second physical drop module; mode 0 absent, 1 linked, 2 isolated.
+struct LiftRelayRecipe {
+    int mode=0, width=17, height=10;
+    uint32_t dwellTicks=25;
+};
+inline constexpr float liftRelayOffset=3.1f;
 struct RigRecipe {
     std::string name="Sling Press";
     Chamber kind=Chamber::Sling;
@@ -48,6 +54,7 @@ struct RigRecipe {
     bool lightCounterweight=false, interlock=false;
     LiftSensorRecipe liftSensor{};
     LiftConstructionRecipe liftConstruction{};
+    LiftRelayRecipe liftRelay{};
     // Optional secondary deformable catcher, actually pinned/linked by solver.
     bool catchNet=false;
     Vec3 netOrigin{.51f,.42f,0};
@@ -78,12 +85,19 @@ struct Frame {
     uint32_t interlockSensorTicks=0;
     float interlockTravel=0, interlockCenterY=0, interlockSpeed=0;
     uint32_t interlockFound=0, interlockLow=0;
+    bool relayTripped=false;
+    uint32_t relaySensorTicks=0,relayFound=0,relayLow=0;
+    float relayTravel=0,relayCenterY=0,relaySpeed=0;
     Result result=Result::Ready;
 };
 // These are used by the production native frame path and the CPU contract.
 uint32_t liftPlatenCount(const RigRecipe&);
 bool liftPlatenInReceiver(const RigRecipe&,Vec3);
 bool liftPlatenSettled(const RigRecipe&,const Frame&);
+uint32_t liftRelayCount(const RigRecipe&);
+bool liftRelaySettled(const RigRecipe&,const Frame&);
+void updateLiftRelayLatch(const RigRecipe&,Frame&);
+float advanceLiftRelayTravel(const RigRecipe&,const Frame&);
 bool liftSensorQualified(const RigRecipe&,const Frame&,float draw,uint32_t cargoCount);
 void updateLiftSensorLatch(const LiftSensorRecipe&,Frame&,bool qualified);
 float advanceShelfTravel(const LiftSensorRecipe&,const Frame&);

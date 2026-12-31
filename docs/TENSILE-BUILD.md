@@ -138,3 +138,7 @@ Use the same native executable with `--recipe examples/tensile/liftworks-delayed
 ### F1 — Raised catch construction
 
 Load `--recipe examples/tensile/liftworks-raised.tensile` for physically different stock and support. Edit a copied recipe's `platen 17 6 17` and `catcher .78 14 3`, reopen it, then operate/reset the same native mechanism. Guard mask 1 or 2 keeps that physical guard; 0 removes both. See TENSILE-RECIPES.md for validation. Both E3 and F1 authored native CTests are registered but neither supplied authored pair has native or interactive Windows qualification yet.
+
+### F3 — linked construction and large active stock
+
+B/Workshop now has twenty real editable fields. Set A→B relay to Linked for an independently constructed B module, play the ordinary native lever and assess, watch A fall and rest, then B's distinct shelf retract and load fall. Set Isolated to open the relay without a geometry/stock change and compare. The mode, B width/height and A-to-B rest dwell are authored through the same save/reopen path. See TENSILE-RECIPES for the syntax and positive/negative local witness commands. This is an initial bounded connected module, not the full arbitrary part graph or live-state editing.
