@@ -64,6 +64,9 @@ int main(int argc,char** argv) try {
     sceneContract(builtInRecipe(Chamber::Rebound),275,504);
     for(int i=0;i<3;++i)sceneContract(cascadeRecipe(i),320,1536);
     for(bool light:{false,true})sceneContract(counterweightRecipe(light),1470,3696);
+    sceneContract(builtInRecipe(Chamber::Crane),585);
+    auto crane=buildRigScene(builtInRecipe(Chamber::Crane));
+    require(crane.pos.size()==3834&&crane.links.size()==5768&&std::count_if(crane.links.begin(),crane.links.end(),[](Link l){return l.material==6;})==4,"gantry topology and four latch links");
     auto weak=buildRigScene(cascadeRecipe(0)),strong=buildRigScene(cascadeRecipe(1)),noNet=buildRigScene(cascadeRecipe(2));
     require(weak.pos.size()==strong.pos.size()&&weak.links.size()==strong.links.size()&&weak.mat[6].linkBreak>0&&strong.mat[6].linkBreak==0,"cascade fracture comparison");
     require(weak.pos.size()-noNet.pos.size()==2580 && weak.links.size()>noNet.links.size(),"actual safety weave removed");

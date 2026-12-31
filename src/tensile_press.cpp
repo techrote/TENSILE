@@ -136,6 +136,31 @@ Scene buildCounterweight(bool light){
  return s;
 }
 
+
+Scene buildCrane(){
+ Scene s;s.boxMin={-2.2f,0,-.9f};s.boxMax={2.2f,2.8f,.9f};s.substeps=16;s.matCount=7;s.grips={{{-1.40f,1.0f,0}}};
+ std::array<std::vector<Link>,64> gs;std::vector<uint64_t> used;
+ auto mat=[&](int i,float d,float k,float fr){s.mat[i].density=d;s.mat[i].linkStiffness=k;s.mat[i].friction=fr;s.mat[i].linkDamping=.09f;s.mat[i].linkBreak=0;};
+ mat(0,.5f,3e7f,.25f);mat(1,1.2f,3e7f,.45f);mat(2,1,3e7f,.4f);mat(3,1,3e7f,.65f);mat(4,1,3e7f,.2f);mat(5,1,3e7f,.2f);mat(6,1,3e7f,.2f);
+ auto add=[&](float x,float y,float z,int m,uint32_t f=0,uint32_t so=0){auto n=uint32_t(s.pos.size());s.pos.push_back({x,y,z,r});s.vel.push_back({});s.phase.push_back(makePhase(m,f,0));s.source.push_back(so);used.push_back(0);return n;};
+ auto link=[&](uint32_t a,uint32_t b,int m){auto n=std::countr_zero(~(used[a]|used[b]));if(n>=64)throw std::runtime_error("crane link groups");used[a]|=1ull<<n;used[b]|=1ull<<n;auto A=s.pos[a],B=s.pos[b];gs[n].push_back({a,b,std::hypot(A.x-B.x,A.y-B.y,A.z-B.z),uint16_t(m)});};
+ constexpr int X=9,Y=5,Z=13;auto cargo=uint32_t(s.pos.size());
+ for(int z=0;z<Z;z++)for(int y=0;y<Y;y++)for(int x=0;x<X;x++)add(-1.4f+(x-4)*pitch,.28f+y*pitch,(z-6)*pitch,1,0,1);
+ auto id=[&](int x,int y,int z){return cargo+(z*Y+y)*X+x;};
+ for(int z=0;z<Z;z++)for(int y=0;y<Y;y++)for(int x=0;x<X;x++)for(int zz=std::max(0,z-1);zz<=std::min(Z-1,z+1);zz++)for(int yy=std::max(0,y-1);yy<=std::min(Y-1,y+1);yy++)for(int xx=std::max(0,x-1);xx<=std::min(X-1,x+1);xx++){auto a=id(x,y,z),b=id(xx,yy,zz);if(a<b)link(a,b,1);}
+ for(int x:{1,7})for(int z:{1,11}){
+  uint32_t prev=add(-1.4f+(x-4)*pitch,1.f,(z-6)*pitch,5,heldBy(0));
+  for(int j=1;j<=11;j++){auto a=add(-1.4f+(x-4)*pitch,1.f-j*pitch,(z-6)*pitch,0);link(prev,a,0);prev=a;}
+  link(prev,id(x,Y-1,z),6);
+ }
+ for(int z=-16;z<=16;z++)for(int y=0;y<23;y++)for(int x:{-1,0,1})add(x*pitch,r+y*pitch,z*pitch,2,kFlagPinned);
+ for(int z=-10;z<=10;z++)for(int x=0;x<22;x++){add(-1.91f+x*pitch,.10f,z*pitch,3,kFlagPinned);add(.92f+x*pitch,.10f,z*pitch,3,kFlagPinned);}
+ const float colors[7][3]={{.3f,.82f,.77f},{.98f,.73f,.28f},{.43f,.46f,.50f},{.35f,.60f,.61f},{.5f,.6f,.7f},{.3f,.88f,.8f},{.96f,.46f,.21f}};
+ const char* names[]={"Flexible cable","Suspended cargo","Clearance barrier","Landing decks","Rail","Kinematic hook","Release latch"};
+ for(int i=0;i<7;i++){std::copy_n(colors[i],3,s.mat[i].color);s.matName[i]=names[i];}
+ s.groupStart={0};for(auto& g:gs)if(!g.empty()){s.links.insert(s.links.end(),g.begin(),g.end());s.groupStart.push_back(uint32_t(s.links.size()));}return s;
+}
+
 constexpr uint32_t cascadeLightCount=320,cascadeHeavyCount=1536;
 bool isOriginalCargo(const ParticleSample& p,Chamber k){return k==Chamber::Cascade?((p.source==1&&p.material==1)||(p.source==2&&p.material==2)):(p.source==1&&p.material==payload);}
 }
@@ -155,6 +180,7 @@ RigRecipe counterweightRecipe(bool light){
     return q;
 }
 RigRecipe builtInRecipe(Chamber kind){
+    if(kind==Chamber::Crane){RigRecipe q;q.kind=kind;q.name="Gantry Transfer";q.boxMin={-2.2f,0,-.9f};q.boxMax={2.2f,2.8f,.9f};q.cargoShape={9,5,13};q.drawStart={-1.4f,1.f,0};q.drawTravel={2.8f,0,0};q.liftTravel={0,1.5f,0};q.goalMin={.94f,.10f,-.46f};q.goalMax={1.88f,.48f,.46f};return q;}
     if(kind==Chamber::Counterweight)return counterweightRecipe();
     if(kind==Chamber::Cascade)return cascadeRecipe();
     RigRecipe q;q.kind=kind;
@@ -225,6 +251,7 @@ RigRecipe loadRecipe(const std::filesystem::path& file){
     validate(q);return q;
 }
 Scene buildRigScene(const RigRecipe& q){
+    if(q.kind==Chamber::Crane) return buildCrane();
     if(q.kind==Chamber::Rebound) return buildRebound();
     if(q.kind==Chamber::Cascade) return buildCascade(q.cascadeMode);
     if(q.kind==Chamber::Counterweight) return buildCounterweight(q.lightCounterweight);
@@ -317,18 +344,22 @@ SlingPress::SlingPress(const RigRecipe& recipe):recipe_(recipe),chamber_(recipe.
     sim_.snapshot(particles_);
     frame_.originalFound=uint32_t(std::count_if(particles_.begin(),particles_.end(),[&](const auto& p){return isOriginalCargo(p,chamber_);}));
     if(chamber_==Chamber::Counterweight)sampleCounterweight();
+    if(chamber_==Chamber::Crane){craneBlocked_=false;sampleCrane();}
 }
 void SlingPress::reset() {
+    if(craneGrabbed_)sim_.grabEnd();
+    craneRecovery_=craneGrabbed_=false;craneGrabCount_=0;grabbedOffset_={};craneGrabIds_.clear();craneGrabCenter_={};
     sim_.reset();
     frame_={}; cascadeFloorSeen_.clear(); draw_=desired_=open_=lift_=desiredLift_=0; held_=flight_=0;
     sim_.snapshot(particles_);
     frame_.originalFound=uint32_t(std::count_if(particles_.begin(),particles_.end(),[&](const auto& p){return isOriginalCargo(p,chamber_);}));
     if(chamber_==Chamber::Counterweight)sampleCounterweight();
+    if(chamber_==Chamber::Crane){craneBlocked_=false;sampleCrane();}
 }
 void SlingPress::drawBy(float delta) { setDraw(desired_+delta); }
 void SlingPress::setDraw(float value) {
     if (frame_.result!=Result::Ready && frame_.result!=Result::Drawing) return;
-    desired_=(chamber_==Chamber::Transfer||chamber_==Chamber::Rebound||chamber_==Chamber::Cascade||chamber_==Chamber::Counterweight)?std::clamp(value,0.f,1.f):std::clamp(value,-.20f,1.55f);
+    desired_=(chamber_==Chamber::Transfer||chamber_==Chamber::Rebound||chamber_==Chamber::Cascade||chamber_==Chamber::Counterweight||chamber_==Chamber::Crane)?std::clamp(value,0.f,1.f):std::clamp(value,-.20f,1.55f);
     frame_.result=Result::Drawing;
 }
 std::vector<uint32_t> SlingPress::brokenMask() {
@@ -336,6 +367,7 @@ std::vector<uint32_t> SlingPress::brokenMask() {
     sim_.stageBroken(result.data()); sim_.finish(); return result;
 }
 Vec3 SlingPress::drawPose(float value) const {
+    if(chamber_==Chamber::Crane)return cranePose(value,lift_);
     const auto p=recipe_.drawStart,d=recipe_.drawTravel;
     if(chamber_==Chamber::Cascade){const float a=value*pi*.5f;return {p.x+.308f*std::cos(a),p.y-.308f*std::sin(a),p.z};}
     if(chamber_==Chamber::Bridge||chamber_==Chamber::Transfer||chamber_==Chamber::Rebound||chamber_==Chamber::Counterweight)return {p.x+d.x*value,p.y+d.y*value,p.z+d.z*value};
@@ -343,7 +375,7 @@ Vec3 SlingPress::drawPose(float value) const {
     return {p.x+d.x*stroke+recipe_.overdrawExtra*std::max(value-recipe_.overdrawStart,0.f),p.y+d.y*stroke,p.z+d.z*stroke};
 }
 void SlingPress::setLift(float value) {
-    if((chamber_==Chamber::Transfer||chamber_==Chamber::Cascade) && (frame_.result==Result::Ready||frame_.result==Result::Drawing)) {desiredLift_=std::clamp(value,0.f,1.f);frame_.result=Result::Drawing;}
+    if((chamber_==Chamber::Transfer||chamber_==Chamber::Cascade||chamber_==Chamber::Crane) && (frame_.result==Result::Ready||frame_.result==Result::Drawing)) {desiredLift_=std::clamp(value,0.f,1.f);frame_.result=Result::Drawing;}
 }
 Vec3 SlingPress::liftPose(float value) const {const auto p=recipe_.liftStart,d=recipe_.liftTravel;if(chamber_==Chamber::Cascade){const float a=value*pi*.5f;return {p.x-.396f*std::cos(a),p.y-.396f*std::sin(a),p.z};}return {p.x+d.x*value,p.y+d.y*value,p.z+d.z*value};}
 uint32_t SlingPress::seamLinks() const {
@@ -351,11 +383,16 @@ uint32_t SlingPress::seamLinks() const {
 }
 void SlingPress::release() {
     if(frame_.result==Result::Ready || frame_.result==Result::Drawing) {
+        if(chamber_==Chamber::Crane&&craneRecovery_){if(!craneGrabbed_)return;sim_.grabEnd();craneGrabbed_=false;craneGrabCount_=0;craneGrabIds_.clear();craneGrabCenter_={};}
         if(chamber_==Chamber::Rebound)desired_=draw_; // the external actuator stops injecting work
         frame_.result=Result::Released;
     }
 }
 bool SlingPress::reopen() {
+    if(chamber_==Chamber::Crane&&frame_.result==Result::Missed&&frame_.broken==4&&frame_.latchBroken==4){
+        craneRecovery_=true;craneGrabbed_=false;craneGrabCount_=0;desired_=draw_;desiredLift_=lift_;
+        frame_.result=Result::Drawing;held_=flight_=0;frame_.settleTicks=0;return true;
+    }
     // Transfer's attempt lock is purely a grip lock, not a physical release.
     // Resume the exact same intact solver state; no reset or repaired links.
     if(chamber_!=Chamber::Transfer || frame_.result!=Result::Missed || frame_.broken!=0) return false;
@@ -510,7 +547,58 @@ void SlingPress::advanceCounterweight(){
     frame_.settleTicks=uint32_t(held_);
 }
 
+
+Vec3 SlingPress::cranePose(float horizontal,float rise) const{return {-1.4f+2.8f*horizontal,1.f+1.50f*rise,0};}
+Vec3 SlingPress::recoveryJaw() const {
+ const auto hook=cranePose(draw_,lift_);
+ return {hook.x,hook.y-.67f,0};
+}
+bool SlingPress::craneGrab(){
+ if(chamber_!=Chamber::Crane||!craneRecovery_||craneGrabbed_||frame_.result!=Result::Drawing||frame_.broken!=4)return false;
+ // The downward recovery jaw only reaches cargo at the current carriage X/Y.
+ // The finite downward ray excludes non-cargo tags (floor, wall, tether).
+ const auto jaw=recoveryJaw();const Vec3 origin{jaw.x,jaw.y,0},dir{0,-1,0};
+ Vec3 hit{};if(!sim_.pick(origin,dir,&hit)||jaw.y-hit.y>.23f)return false;
+ constexpr float radius=.135f;
+ std::vector<uint32_t> ids;
+ for(const auto& a:particles_){auto p=a.position;if(std::hypot(p.x-hit.x,p.y-hit.y,p.z-hit.z)<radius){
+    if(!isOriginalCargo(a,chamber_))return false;
+    ids.push_back(a.id);
+ }}
+ if(ids.size()<4)return false;
+ Vec3 actual{};if(!sim_.grabBegin(origin,dir,radius,&actual))return false;
+ // Native grab spring follows the carriage delta, with the exact initial hit offset.
+ grabbedOffset_={actual.x-jaw.x,actual.y-jaw.y,actual.z-jaw.z};
+ std::sort(ids.begin(),ids.end());craneGrabIds_=std::move(ids);craneGrabCount_=uint32_t(craneGrabIds_.size());craneGrabbed_=true;sampleCrane();return true;
+}
+void SlingPress::sampleCrane(){
+ frame_.originalFound=frame_.inside=0;frame_.cargo={};frame_.speed=0;frame_.stockMinY[0]=100;craneGrabCenter_={};
+ for(auto& a:particles_)if(isOriginalCargo(a,chamber_)){auto p=a.position;++frame_.originalFound;frame_.inside+=inside(p,recipe_.goalMin,recipe_.goalMax);frame_.cargo.x+=p.x/cargoCount_;frame_.cargo.y+=p.y/cargoCount_;frame_.cargo.z+=p.z/cargoCount_;frame_.stockMinY[0]=std::min(frame_.stockMinY[0],p.y);frame_.speed=std::max(frame_.speed,std::hypot(a.velocity.x,a.velocity.y,a.velocity.z));if(craneGrabbed_&&std::binary_search(craneGrabIds_.begin(),craneGrabIds_.end(),a.id)){craneGrabCenter_.x+=p.x/craneGrabCount_;craneGrabCenter_.y+=p.y/craneGrabCount_;craneGrabCenter_.z+=p.z/craneGrabCount_;}}
+}
+void SlingPress::advanceCrane(){
+ craneBlocked_=false;
+ if(frame_.result!=Result::Released){
+  float next=draw_+std::clamp(desired_-draw_,-.008f,.008f),rise=lift_+std::clamp(desiredLift_-lift_,-.012f,.012f);
+  const bool inCorridor=std::abs(cranePose(draw_,lift_).x)<.63f;
+  if((!craneRecovery_||craneGrabbed_)&&std::abs(cranePose(next,lift_).x)<.63f&&frame_.stockMinY[0]<1.10f&&std::abs(cranePose(next,lift_).x)<std::abs(cranePose(draw_,lift_).x)){next=draw_;craneBlocked_=true;}
+  if((!craneRecovery_||craneGrabbed_)&&inCorridor&&rise<lift_&&frame_.stockMinY[0]<1.17f){rise=lift_;craneBlocked_=true;}
+  draw_=next;lift_=rise;
+ } else ++flight_;
+ SimParams p;p.boxMin=scene_.boxMin;p.boxMax=scene_.boxMax;p.dt=1.f/(60*scene_.substeps);p.sleeping=false;p.reproducible=true;p.airDrag=.45f;p.gripCount=1;p.grips[0]=scene_.grips[0];p.grips[0].center=cranePose(draw_,lift_);
+ std::copy_n(scene_.mat,kMaxMaterials,p.mat);
+ if(frame_.result==Result::Released)p.mat[6].linkBreak=.0001f;
+ if(craneGrabbed_){auto jaw=recoveryJaw();p.grabbing=true;p.grabStrength=2.f;p.grabPoint={jaw.x+grabbedOffset_.x,jaw.y+grabbedOffset_.y,jaw.z+grabbedOffset_.z};}
+ sim_.step(p,scene_.substeps);sim_.snapshot(particles_);sampleCrane();
+ const auto bits=brokenMask();frame_.broken=frame_.latchBroken=0;
+ for(size_t i=0;i<scene_.links.size();i++)if(bits[i/32]&(1u<<(i%32))){++frame_.broken;if(scene_.links[i].material==6)++frame_.latchBroken;}
+ frame_.restQualified=frame_.originalFound==cargoCount_&&frame_.inside==cargoCount_&&frame_.speed<.18f&&frame_.latchBroken==4&&frame_.broken==4;
+ if(frame_.broken!=frame_.latchBroken){frame_.result=Result::Torn;held_=0;}
+ else if(frame_.result==Result::Released){held_=frame_.restQualified?held_+1:0;if(held_>=requiredSettledTicks)frame_.result=Result::Seated;else if(flight_>720)frame_.result=Result::Missed;}
+ frame_.settleTicks=uint32_t(held_);
+}
+
 void SlingPress::advance() {
+    if(chamber_==Chamber::Crane){if(frame_.result!=Result::Seated&&frame_.result!=Result::Torn&&frame_.result!=Result::Missed)advanceCrane();return;}
     if(chamber_==Chamber::Counterweight){
         if(frame_.result!=Result::Seated&&frame_.result!=Result::Torn&&frame_.result!=Result::Missed)advanceCounterweight();
         return;

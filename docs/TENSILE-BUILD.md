@@ -99,6 +99,12 @@ Select **7 Balance** / F7. A dense integral ballast rests on the left end of a n
 
 `tensile-play.exe --counterweight-witness output-folder` is the seventh minimal native test equivalent; verifies held negative, actual support grip, rising original stock, gravity transfer, exact reset, matched density negative, native rest and offscreen GDI rendering. This is an authored deformable lever with kinematic support and a native centre-axis pin, not a force-driven mechanical motor or a general rigid-body articulation API. See journal for particle/link counts, timing, and remaining Stage D.
 
+### Stage D1 — Gantry Transfer
+
+Select **8 Gantry** / F8. A/D traverses the trolley, W/S raises/lowers the hoist. Shift is fine mode. You can also directly drag the teal hook in both axes, using the exact same bounded movement and native contact path; release the pointer before using keys. Raise the flexible suspended cargo above the central barrier, move across, lower over the right deck, then Space/**UNLATCH**. The interlock uses live cargo clearance, not just where the hook is rendered; raising after a blocked traverse can recover the intact attempt. The receiver counter is occupancy only; actual latch separation plus 20 consecutive rest-qualified ticks completes the challenge. Wrong-side release is a physical miss; R resets the current chamber. The wall is real and the cutaway action is disabled here. C view, P/Esc pause, T strain, wheel zoom remain available.
+
+`tensile-play.exe --crane-witness output-folder` is the eighth minimal native CTest equivalent; checks native direct drag, keyboard traverse, insufficient clearance, physically missed latch release, exact original stock recovery and an embodied-only intact recovery without reset. The rails are UI guides and the hook is kinematic; its cable, payload, latch links and wall/decks are actual simulated native stock. This is the first embodied tool slice, not a solved powered motor, variable-length cable spool, arbitrary robot, general-purpose gripper or editable construction editor.
+
 ### CPU-only PR contract
 
 The `tests/tensile-host` CMake project builds the production scene and recipe builders, excluding only solver-owning `SlingPress` methods with the `TENSILE_RECIPE_ONLY` test definition. It needs no CUDA, GPU, Vulkan, or upstream submodules.
@@ -109,4 +115,10 @@ cmake --build build/tensile-host --config Release
 ctest --test-dir build/tensile-host -C Release --output-on-failure
 ```
 
-Checks cover all seven selectable chambers, matched safety-net and counterweight variants, finite initial scene state, stock identity, link indices and independent colour groups, exact rest lengths, grip references, and malformed recipe rejection. The Linux/Windows PR workflow runs this CPU contract. It does not execute the solver or gameplay. The separate native SM75 tests above remain necessary for those claims.
+Checks cover all eight selectable chambers, matched safety-net and counterweight variants, finite initial scene state, stock identity, link indices and independent colour groups, exact rest lengths, grip references, and malformed recipe rejection. The Linux/Windows PR workflow runs this CPU contract. It does not execute the solver or gameplay. The separate native SM75 tests above remain necessary for those claims.
+
+### Stage D2 — Recover an unfastened load
+
+Gantry now supports actual recovery after **RECEIVER MISSED** from a wrong-side release. Press U or **RECOVER** to reopen the existing failed world: all four original latches remain broken and no grain is moved by reopening. Move the empty trolley with A/D, adjust the hoist with W/S, or drag the same hook. Align the jaw ring (0.67 m below the hook) just above the original cargo and press G / **CATCH**. The downward selection is limited to 0.23 m, with a 0.135 m native grab radius, and rejects nearby non-cargo body, floor, wall or tether grains. A successful amber jaw-to-cargo line follows the actual selected grain centroid, not a simulated rigid attachment. Raise the captured load clear of the wall, traverse and lower; Space / **RELEASE** clears the native spring tags. Final scoring retains the original exact 585-stock and four-broken-latch requirement plus 20 rest ticks. Empty release, repeat catch and remote catch are guarded; completed deliveries cannot reopen. R restores the original rig.
+
+The bounded downward spring tool uses the donor solver `pick/grabBegin/grabEnd` and active spring constraints, not repaired links or teleportation. Hook/rail carriage remains kinematic, selection restricted to original cargo, no general collision-aware path planning or force-integrated motor. The updated `--crane-witness` exercises the failed-world recovery, direct drag and keyboard travel in addition to both old delivery paths. Native GDI captures are offscreen rather than manual foreground gameplay.
