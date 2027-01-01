@@ -107,7 +107,8 @@ struct View {
     bool cascade() const {return game->chamber()==Chamber::Cascade;}
     bool counterweight() const {return game->chamber()==Chamber::Counterweight;}
     bool crane() const {return game->chamber()==Chamber::Crane;}
-    bool twoGrip() const {return transfer()||cascade();}
+    bool splitRebound() const {return game->chamber()==Chamber::Rebound&&game->recipe().reboundMode==3;}
+    bool twoGrip() const {return transfer()||cascade()||splitRebound();}
     float target() const {return twoGrip()&&liftSelected?game->liftTarget():game->target();}
     void setTarget(float value) {if(twoGrip()&&liftSelected)game->setLift(value);else game->setDraw(value); }
     bool bridge() const {return game->chamber()==Chamber::Bridge;}
@@ -203,7 +204,7 @@ struct View {
     void selectTab(int tab) {
         stopInput();game.reset();
         game=tab==7?std::make_unique<tensile::SlingPress>(Chamber::Crane):tab==6?std::make_unique<tensile::SlingPress>(tensile::counterweightRecipe(lightCounterweight,interlock)):tab==3?std::make_unique<tensile::SlingPress>(authored):tab==5?std::make_unique<tensile::SlingPress>(tensile::cascadeRecipe(cascadeMode)):tab==4?std::make_unique<tensile::SlingPress>(tensile::reboundRecipe(reboundMode)):std::make_unique<tensile::SlingPress>(Chamber(tab));
-        selectedTab=tab;paused=false;carry=0;camera=tab==4&&reboundMode?0:tab>=6||counterweight()?1:2;liftSelected=false;zoom=1;handleVisible=liftVisible=false;
+        selectedTab=tab;paused=false;carry=0;camera=rebound()&&game->recipe().reboundMode?0:tab>=6||counterweight()?1:2;liftSelected=false;zoom=1;handleVisible=liftVisible=false;
     }
     bool canDraw() const {return game->frame().result==Result::Ready||game->frame().result==Result::Drawing||(tensile::liftFreeform(game->recipe())&&game->frame().result==Result::Released);}
     void stopInput() { dragging=false; up=down=liftUp=liftDown=lowerUp=lowerDown=fine=false; }
@@ -264,7 +265,7 @@ struct View {
         const int pick=hitGrip(x,y);
         if(pick<0) return false;
         stopInput();liftSelected=pick==1;
-        dragging=true;originRise=game->liftTarget();originX=x;originY=y;originTarget=target();const auto& q=game->recipe();dragScale=std::abs(twoGrip()&&liftSelected?q.liftTravel.y:bridge()||rebound()?q.drawTravel.x:q.drawTravel.y)*scale;return true;
+        dragging=true;originRise=game->liftTarget();originX=x;originY=y;originTarget=target();const auto& q=game->recipe();dragScale=std::abs(rebound()?q.drawTravel.x:twoGrip()&&liftSelected?q.liftTravel.y:bridge()?q.drawTravel.x:q.drawTravel.y)*scale;return true;
     }
     void moveDrag(int x,int y) {
         if(dragging&&!paused&&crane()){game->setDraw(originTarget+(x-originX)/(2.8f*scale));game->setLift(originRise+(originY-y)/(1.5f*scale));return;}
@@ -310,7 +311,7 @@ struct View {
         if(k=='7'||k==VK_F7) {selectTab(6);return;}
         if(k=='M'&&counterweight()&&selectedTab==3&&authored.interlock){authored.lightCounterweight=!authored.lightCounterweight;selectTab(3);return;}
         if(k=='M'&&counterweight()) {if(lightCounterweight)interlock=!interlock;lightCounterweight=!lightCounterweight;selectTab(6);return;}
-        if(k=='M'&&rebound()) {reboundMode=(reboundMode+1)%3;selectTab(4);return;}
+        if(k=='M'&&rebound()&&selectedTab==4) {reboundMode=(reboundMode+1)%4;selectTab(4);return;}
         if(k=='M'&&cascade()) {cascadeMode=(cascadeMode+1)%5;selectTab(5);return;}
         if(k==VK_TAB&&twoGrip()) {stopInput();liftSelected=!liftSelected;return;}
         if(k=='R') {stopInput();game->reset();paused=false;carry=0;}
@@ -333,6 +334,11 @@ struct View {
                 const int heavy=int(lowerDown||(liftSelected&&down))-int(lowerUp||(liftSelected&&up));
                 if(light)game->setDraw(game->target()+rate*light);
                 if(heavy)game->setLift(game->liftTarget()+rate*heavy);
+            } else if(splitRebound()) {
+                const int nearInput=int(lowerDown||(!liftSelected&&down))-int(lowerUp||(!liftSelected&&up));
+                const int farInput=int(liftDown||(liftSelected&&down))-int(liftUp||(liftSelected&&up));
+                if(nearInput)game->setDraw(game->target()+rate*nearInput);
+                if(farInput)game->setLift(game->liftTarget()+rate*farInput);
             } else if(transfer()) {
                 const int liftInput=int(liftUp || (liftSelected&&up))-int(liftDown || (liftSelected&&down));
                 const int lowerInput=int(lowerDown || (!liftSelected&&down))-int(lowerUp || (!liftSelected&&up));
@@ -492,8 +498,9 @@ struct View {
         for(auto& p:particles) {
             ordered.push_back(&p);
             if(p.id>0 && p.id<=byId.size()) byId[p.id-1]=&p;
-            if(p.material==(counterweight()?3:cascade()?4:5)) {bar.x+=p.position.x;bar.y+=p.position.y;bar.z+=p.position.z;++bars;}
-            if(twoGrip()&&p.material==(cascade()?5:6)){lift.x+=p.position.x;lift.y+=p.position.y;lift.z+=p.position.z;++lifts;}
+            if(splitRebound()&&p.material==5){if(p.id<=scene.pos.size()/2){bar.x+=p.position.x;bar.y+=p.position.y;bar.z+=p.position.z;++bars;}else{lift.x+=p.position.x;lift.y+=p.position.y;lift.z+=p.position.z;++lifts;}}
+            else if(p.material==(counterweight()?3:cascade()?4:5)) {bar.x+=p.position.x;bar.y+=p.position.y;bar.z+=p.position.z;++bars;}
+            if(twoGrip()&&!splitRebound()&&p.material==(cascade()?5:6)){lift.x+=p.position.x;lift.y+=p.position.y;lift.z+=p.position.z;++lifts;}
         }
         handleVisible=bars>0;liftVisible=lifts>0;
         if(bars) {bar.x/=bars;bar.y/=bars;bar.z/=bars;handle=project(bar);}
@@ -560,6 +567,16 @@ struct View {
                 line(project(byId[l.a]->position),project(byId[l.b]->position),RGB(241,141,57),3);
             }
         }
+        // Read the real native inter-bank links and particle positions, not
+        // a schematic straight line pretending disconnected rams are joined.
+        unsigned drawnCouplers=0;
+        if(rebound()&&recipe.reboundLayout.couplerRows){
+            for(size_t i=0;i<scene.links.size();++i){
+                const auto& l=scene.links[i];
+                if(!tensile::reboundCouplerLink(scene,l)||(broken[i/32]&(1u<<(i%32)))||!byId[l.a]||!byId[l.b])continue;
+                line(project(byId[l.a]->position),project(byId[l.b]->position),teal,2);++drawnCouplers;
+            }
+        }
         if(!rebound()&&!cascade()&&!counterweight()&&!crane())line(project(topRight),handle,RGB(132,128,102));
         auto cueArrow=[&](POINT p,int dx,int dy,const wchar_t* name,COLORREF colour) {
             const int r=gripRadius();
@@ -572,9 +589,18 @@ struct View {
         if(rebound()){
             auto labelWorld=[&](Vec3 p,const wchar_t* n,COLORREF c){const auto s=project(p);label(s.x,s.y,n,c);};
             if(recipe.reboundMode){
-                labelWorld({-.36f,1.30f,-1.15f},L"BAY A",amber);
-                labelWorld({-.36f,1.30f,1.15f},recipe.reboundMode==2?L"BAY B / NO SPRINGS":L"BAY B",amber);
-                labelWorld({-1.65f,.65f,0},L"SHARED DRAW",teal);
+                const auto bankLabel=[&](unsigned bank){
+                    const auto columns=std::popcount(tensile::reboundSpringMask(recipe,bank));
+                    return std::wstring(bank?L"BAY B / ":L"BAY A / ")+std::to_wstring(columns*8)+L" SPRINGS";
+                };
+                labelWorld({-.36f,1.30f,tensile::reboundBayCenter(recipe,0)},bankLabel(0).c_str(),amber);
+                labelWorld({-.36f,1.30f,tensile::reboundBayCenter(recipe,1)},bankLabel(1).c_str(),amber);
+                if(!splitRebound())labelWorld({-1.65f,.65f,0},L"SHARED DRAW",teal);
+                if(recipe.reboundLayout.couplerRows){
+                    const auto live=drawnCouplers;
+                    auto readout=L"COUPLER "+std::to_wstring(live)+L"/"+std::to_wstring(std::popcount(unsigned(recipe.reboundLayout.couplerRows))*2);
+                    labelWorld({-.85f,.85f,(tensile::reboundBayCenter(recipe,0)+tensile::reboundBayCenter(recipe,1))*.5f},readout.c_str(),teal);
+                }
             }else{
                 labelWorld({-.36f,1.30f,0},L"BREAKAWAY CURTAIN",amber);
                 labelWorld({.72f,.64f,.38f},L"RECOVERY BAY",teal);
@@ -615,11 +641,11 @@ struct View {
             if(!paused&&!dragging&&!crane()) cueArrow(handle,rebound()?-1:bridge()?1:0,(bridge()||rebound())?0:1,counterweight()?L"LOWER":rebound()?L"PRELOAD":bridge()?L"PULL":cascade()?L"":transfer()?L"LOWER":L"DRAW",teal);
         }
         if(twoGrip()) {
-            if(!cascade())line(project(topLeft),liftHandle,RGB(132,128,102),2);
+            if(!cascade()&&!splitRebound())line(project(topLeft),liftHandle,RGB(132,128,102),2);
             if(canDraw()&&liftVisible){ring(liftHandle,gripRadius(),hovered==1?pale:amber);
                 POINT ghost=project(game->liftPose(game->liftTarget()));
                 if(std::abs(game->lift()-game->liftTarget())>.025f){line(liftHandle,ghost,amber);ring(ghost,8,amber);}
-                if(!paused&&!dragging) cueArrow(liftHandle,0,cascade()?1:-1,cascade()?L"":L"LIFT",amber);
+                if(!paused&&!dragging) cueArrow(liftHandle,splitRebound()?-1:0,splitRebound()?0:cascade()?1:-1,splitRebound()?L"PRELOAD B":cascade()?L"":L"LIFT",amber);
                 ring(liftSelected?liftHandle:handle,gripRadius()+5,pale);
             }
         }
@@ -644,7 +670,7 @@ struct View {
                 break;
         }
         if(rebound()){
-            if(f.result==Result::Ready){status=L"READY";advice=recipe.reboundMode?L"Draw both bays together; try 65% or 85%. Too much energy can spill stock.":L"Draw the latch ring left to tension the banks, then release.";}
+            if(f.result==Result::Ready){status=L"READY";advice=splitRebound()?L"Draw each bay independently. Release both together; both stocks must settle.":recipe.reboundMode?L"Draw both bays together; try 65% or 85%. Too much energy can spill stock.":L"Draw the latch ring left to tension the banks, then release.";}
             if(f.result==Result::Drawing){status=L"ELASTIC BANKS LOADING";advice=L"Observe actual stretch; release when ready.";}
             if(f.result==Result::Released){status=L"LATCH RELEASED / NATIVE REBOUND";advice=L"Ram opens the seam; the original stock must come to rest past the curtain.";}
             if(f.result==Result::Seated){status=L"BREACH AND RECOVERY - COMPLETE";advice=L"Seam severed; original stock at rest. Retry to compare tension.";}
@@ -693,7 +719,7 @@ struct View {
         button(workshopButton(w),L"WORKSHOP (B)");
         static constexpr const wchar_t* tabNames[]={L"1  Sling",L"2  Bridge",L"3  Transfer",L"4  Authored",L"5  Rebound",L"6  Cascade",L"7  Balance",L"8  Gantry"};
         for(int i=0;i<8;i++) button(l.tabs[i],tabNames[i],true,selectedTab==i);
-        label(18,75,crane()?L"A/D trolley, W/S hoist or drag. Space release. U recover missed load; G catch.":counterweight()?(tensile::liftFreeform(recipe)?L"W/S support; J drop A; K drop B. Space arms link; R reset.":selectedTab==3?L"Drag support down or W/S. M: compare ballast in this authored rig. Space: assess.":L"Drag support down or W/S. M: dense/light and Interlock variants. Space: assess."):cascade()?L"A/D light gate; E/Q dense gate. Tab W/S. M: fresh rig. Space: assess.":rebound()?L"Drag left or S preload; W ease. Space releases. M: single / twin / disconnected.":transfer()?L"Drag the rings; A/D lift, E/Q lower. Tab selects W/S. Shift fine."
+        label(18,75,crane()?L"A/D trolley, W/S hoist or drag. Space release. U recover missed load; G catch.":counterweight()?(tensile::liftFreeform(recipe)?L"W/S support; J drop A; K drop B. Space arms link; R reset.":selectedTab==3?L"Drag support down or W/S. M: compare ballast in this authored rig. Space: assess.":L"Drag support down or W/S. M: dense/light and Interlock variants. Space: assess."):cascade()?L"A/D light gate; E/Q dense gate. Tab W/S. M: fresh rig. Space: assess.":rebound()?(splitRebound()?(selectedTab==3?L"Drag either ring. Tab picks W/S; Q/E A, A/D B. Space releases both; 5 built-ins.":L"Drag either ring. Tab picks W/S; Q/E A, A/D B. Space releases both. M next."):L"Drag left or S preload; W ease. Space releases. M: compare / separate preload."):transfer()?L"Drag the rings; A/D lift, E/Q lower. Tab selects W/S. Shift fine."
                     :bridge()?L"Drag teal ring right; W/S or arrows. Orange links form the seam. Shift fine."
                                :L"Drag teal ring down; W/S or arrows. Shift fine. Wheel zoom.",muted);
         solid({0,hudTop,w,h},RGB(23,31,37));
@@ -721,13 +747,13 @@ struct View {
             line({pos(actual),y-4},{pos(actual),y+12},pale,3);line({pos(desired),y-3},{pos(desired),y+11},colour,1);
             label(left+barW+12,y-6,std::wstring(name)+L" "+std::to_wstring(int(actual*100+.5f))+L"%  / target "+std::to_wstring(int(desired*100+.5f))+L"%",colour);
         };
-        meter(hudTop+76,game->draw(),game->target(),teal,crane()?L"TROLLEY":counterweight()?L"SUPPORT":rebound()?L"PRELOAD":cascade()?L"LIGHT GATE":transfer()?L"LOWER":L"DRAW");
+        meter(hudTop+76,game->draw(),game->target(),teal,crane()?L"TROLLEY":counterweight()?L"SUPPORT":rebound()?(splitRebound()?L"PRELOAD A":L"PRELOAD"):cascade()?L"LIGHT GATE":transfer()?L"LOWER":L"DRAW");
         if(counterweight()&&recipe.interlock)label(18,hudTop+95,std::wstring(recipe.liftRelay.mode==5?L"B->A":recipe.lightCounterweight?L"LIGHT":L"DENSE")+L" | sensor "+std::to_wstring(f.interlockSensorTicks)+L"/"+std::to_wstring(recipe.liftRelay.mode==5?recipe.liftRelay.dwellTicks:recipe.liftSensor.dwellTicks)+(f.interlockManual?L" MANUAL":f.interlockTripped?L" TRIPPED":L" WAITING")+L" | shelf "+std::to_wstring(int(f.interlockTravel*100))+L"% | platen "+std::to_wstring(f.interlockLow)+L"/"+std::to_wstring(tensile::liftPlatenCount(recipe)),muted);
         else if(counterweight())label(18,hudTop+95,L"Native truss / stocks: "+std::to_wstring(f.originalFound)+L" payload; "+std::to_wstring(f.stockFound[1])+L" ballast; "+std::to_wstring(f.broken)+L" broken links",muted);
         if(counterweight()&&recipe.liftRelay.mode)label(18,hudTop+110,L"B | "+std::wstring(recipe.liftRelay.mode==2?L"ISOLATED":f.relayManual?L"MANUAL":f.relayTripped?L"TRIPPED":L"WAITING")+L" "+(recipe.liftRelay.mode==5?L"MANUAL START":std::to_wstring(f.relaySensorTicks)+L"/"+std::to_wstring(recipe.liftRelay.dwellTicks))+L" | shelf "+std::to_wstring(int(f.relayTravel*100))+L"% | stock "+std::to_wstring(f.relayLow)+L"/"+std::to_wstring(tensile::liftRelayCount(recipe)),muted);
-        if(rebound())label(18,hudTop+95,L"Actual spring extension "+std::to_wstring(int(f.springExtension*1000))+L" mm  |  peak ram/stock "+std::to_wstring(int(f.peakRamSpeed*100))+L"/"+std::to_wstring(int(f.peakCargoSpeed*100))+L" cm/s",muted);
+        if(rebound()&&!splitRebound())label(18,hudTop+95,L"Actual spring extension "+std::to_wstring(int(f.springExtension*1000))+L" mm  |  peak ram/stock "+std::to_wstring(int(f.peakRamSpeed*100))+L"/"+std::to_wstring(int(f.peakCargoSpeed*100))+L" cm/s",muted);
         if(crane()) meter(hudTop+101,game->lift(),game->liftTarget(),amber,L"HOIST");
-        if(twoGrip()) meter(hudTop+101,game->lift(),game->liftTarget(),amber,cascade()?L"DENSE GATE":L"LIFT");
+        if(twoGrip()) meter(hudTop+101,game->lift(),game->liftTarget(),amber,splitRebound()?L"PRELOAD B":cascade()?L"DENSE GATE":L"LIFT");
         const int dwellY=hudTop+(expandedRelayHud?138:126);
         const int dwellW=barW;
         solid({left,dwellY,left+dwellW,dwellY+7},RGB(49,63,70));
@@ -912,7 +938,36 @@ int witness(View& v,const std::filesystem::path& out) {
     check(v.cutaway&&v.game->frame().inside==seated.inside&&v.game->frame().broken==seated.broken&&v.game->frame().result==seated.result,"cutaway and camera are view-only");
     return pass?0:1;
 }
+int coupledRecipeViewWitness(View& v,const std::filesystem::path& out) {
+    std::filesystem::create_directories(out);bool ok=true;
+    auto check=[&](bool yes,const char* label){std::printf("%s %s\n",yes?"PASS":"FAIL",label);ok&=yes;};
+    auto& q=*v.game;const auto initial=q.particles();
+    const auto rows=q.recipe().reboundLayout.couplerRows;
+    const unsigned count=2*std::popcount(unsigned(rows));
+    auto actualIntact=[&](){const auto bits=q.brokenMask();const auto& scene=q.scene();unsigned live=0;
+        for(size_t i=0;i<scene.links.size();++i)if(tensile::reboundCouplerLink(scene,scene.links[i])&&!(bits[i/32]&(1u<<(i%32))))++live;return live;};
+    check(v.splitRebound()&&rows==85&&tensile::reboundSpringMask(q.recipe(),1)==0&&actualIntact()==count,
+        "authored split Rebound and eight real couplers loaded");
+    check(v.capture(out/L"01-authored-coupler.bmp",1120,780),"actual native authored coupler capture");
+    v.key('S',true);for(int i=0;i<65;++i)v.step();v.key('S',false);
+    for(int i=0;i<120;++i)v.step();const auto before=q.frame();
+    check(std::abs(q.draw()-.65f)<.002f&&q.lift()==0&&before.couplerIntact==count&&!before.broken,
+        "ordinary A draw with B not driven and couplers intact");
+    check(v.capture(out/L"02-coupler-draw.bmp",1120,780),"actual held coupler capture");
+    v.key(VK_SPACE,true);float excursion=0;
+    for(int i=0;i<535;++i){v.step();excursion=std::max(excursion,std::abs(q.frame().ramCenterX[1]-before.ramCenterX[1]));if(int(q.frame().result)>=int(Result::Seated))break;}
+    const auto f=q.frame();
+    std::printf("view B excursion=%.6f caught=%u/%u couplers=%u bad=%u\n",excursion,f.lower[0],f.lower[1],f.couplerIntact,q.stats().badParticles);
+    check(excursion>.25f&&f.couplerIntact==count&&!q.stats().badParticles&&f.originalFound==550&&q.lift()==0,
+        "physical movement reaches undriven B; not a stock-recovery claim");
+    check(v.capture(out/L"03-coupler-result.bmp",1120,780),"actual native result capture");
+    v.key('R',true);const auto& reset=q.particles();bool exact=reset.size()==initial.size();
+    for(size_t i=0;i<reset.size()&&exact;++i)exact=reset[i].id==initial[i].id&&reset[i].position.x==initial[i].position.x&&reset[i].position.y==initial[i].position.y&&reset[i].position.z==initial[i].position.z;
+    check(exact&&q.draw()==0&&q.lift()==0&&actualIntact()==count&&!q.frame().broken,"exact authored reset");
+    return ok?0:1;
+}
 int recipeWitness(View& v,const std::filesystem::path& out) {
+    if(v.rebound())return coupledRecipeViewWitness(v,out);
     std::filesystem::create_directories(out);
     bool pass=true;auto check=[&](bool x,const char* label){std::printf("%s %s\n",x?"PASS":"FAIL",label);pass &=x;};
     auto show=[&](const char* phase){const auto& f=v.game->frame();std::printf("%s state=%d cargo=%u/%u xyz=(%.3f %.3f %.3f) links=%u depth=%u speed=%.3f gpu_ms=%.3f\n",phase,int(f.result),f.inside,v.game->cargoCount(),f.cargo.x,f.cargo.y,f.cargo.z,f.broken,f.settleTicks,f.speed,v.game->stats().gpuMs);};
@@ -1026,7 +1081,45 @@ int twinReboundWitness(View& v,const std::filesystem::path& out){
         check(exact&&v.game->frame().broken==0,"reset restores exact dual topology");
     };
     v.selectTab(4);v.key('M',true);run(1,.85f);run(1,1.f);v.key('M',true);run(2,.85f);run(2,1.f);
-    v.key('M',true);check(v.game->recipe().reboundMode==0&&v.game->scene().pos.size()==3960,"original Rebound still selectable via M");
+    v.key('M',true);check(v.game->recipe().reboundMode==3&&v.game->scene().grips.size()==2,"independent mode available");v.key('M',true);check(v.game->recipe().reboundMode==0&&v.game->scene().pos.size()==3960,"original Rebound still selectable via M");
+    return ok?0:1;
+}
+int splitReboundWitness(View& v,const std::filesystem::path& out){
+    std::filesystem::create_directories(out);bool ok=true;
+    auto check=[&](bool yes,const char* msg){std::printf("%s %s\n",yes?"PASS":"FAIL",msg);ok&=yes;};
+    v.selectTab(4);v.key('M',true);v.key('M',true);v.key('M',true);
+    check(v.splitRebound()&&v.game->scene().grips.size()==2,"fourth mode selects genuine separate actuators");
+    auto initial=v.game->particles();
+    auto run=[&](float a,float b,const wchar_t* tag,bool both){
+        if(a>0)v.key('S',true);for(int i=0;i<65;++i)v.step();v.key('S',false);
+        check(std::abs(v.game->target()-a)<.002f&&v.game->liftTarget()==0,"normal input changes A only");
+        v.key(VK_TAB,true);v.key('S',true);for(int i=0;i<int(b*100+.5f);++i)v.step();v.key('S',false);
+        for(int i=0;i<120;i++)v.step();
+        auto& q=*v.game;
+        check(std::abs(q.draw()-a)<.002f&&std::abs(q.lift()-b)<.002f&&q.frame().broken==0,"independent actual preload without premature break");
+        float ax=0,bx=0;unsigned an=0,bn=0;
+        for(auto x:q.particles())if(x.material==5){if(x.id<=3960){ax+=x.position.x;++an;}else{bx+=x.position.x;++bn;}}
+        check(an==168&&bn==168&&std::abs(ax/an-bx/bn-(b-a)*.75f)<.002f,"actual separate native lug displacement");
+        check(v.capture(out/(std::wstring(tag)+L"-draw.bmp"),704,491),"compact separate controls native capture");
+        check(v.hitGrip(v.handle.x,v.handle.y)==0&&v.hitGrip(v.liftHandle.x,v.liftHandle.y)==1,"both actual grip rings individually pickable");
+        const auto pick=v.liftHandle;const float original=q.liftTarget();
+        const bool grabbed=v.beginDrag(pick.x,pick.y);v.moveDrag(pick.x-8,pick.y);
+        check(grabbed&&q.liftTarget()>original&&std::abs(q.target()-a)<.002f,"mouse drag only changes matching B target");
+        v.moveDrag(pick.x,pick.y);v.endDrag();check(q.liftTarget()==original,"same mouse position restores target before any solver tick");
+        v.key(VK_SPACE,true);v.key('W',true);for(int i=0;i<535;++i)v.step();v.key('W',false);
+        const auto f=q.frame();
+        std::printf("A=%.2f B=%.2f result=%d A/B=%u/%u fuses=%u seams=%u bad=%u dwell=%u\n",a,b,int(f.result),f.lower[0],f.lower[1],f.latchBroken,f.targetBroken,q.stats().badParticles,f.settleTicks);
+        check(q.draw()==q.target()&&q.lift()==q.liftTarget()&&std::abs(q.draw()-a)<.002f&&std::abs(q.lift()-b)<.002f,"common release freezes both actuators despite later input");
+        check(f.originalFound==550&&f.stockFound[0]==275&&f.stockFound[1]==275&&q.stats().badParticles==0,"all original stock retained");
+        if(both)check(f.result==Result::Seated&&f.lower[0]==275&&f.lower[1]==275&&f.targetBroken==808&&f.broken==1144&&f.settleTicks==20,"different independent draw values physically recover both stocks");
+        else check(f.result==Result::Missed&&f.lower[0]==0&&f.lower[1]==275&&f.targetBroken>=404&&f.targetBroken<808,"unloaded A misses while B physically succeeds");
+        check(v.capture(out/(std::wstring(tag)+L"-result.bmp"),1120,780),"result native capture");
+        v.key('R',true);v.liftSelected=false;
+        const auto& reset=q.particles();bool exact=reset.size()==initial.size();
+        for(size_t i=0;i<reset.size()&&exact;i++)exact=reset[i].id==initial[i].id&&reset[i].position.x==initial[i].position.x&&reset[i].position.y==initial[i].position.y&&reset[i].position.z==initial[i].position.z;
+        check(exact&&q.draw()==0&&q.lift()==0&&q.frame().broken==0,"reset restores both actuators and all native positions");
+    };
+    run(.65f,.85f,L"01-split",true);run(0.f,.85f,L"02-unloaded",false);
     return ok?0:1;
 }
 int cascadeWitness(View& v,const std::filesystem::path& out){
@@ -1596,14 +1689,15 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     bool testing=argc==3&&std::wstring(argv[1])==L"--witness";
     bool counterweightTesting=argc==3&&std::wstring(argv[1])==L"--counterweight-witness";
     bool cascadeTesting=argc==3&&std::wstring(argv[1])==L"--cascade-witness";
+    bool splitReboundTesting=argc==3&&std::wstring(argv[1])==L"--split-rebound-witness";
     bool twinReboundTesting=argc==3&&std::wstring(argv[1])==L"--twin-rebound-witness";
     bool reboundTesting=argc==3&&std::wstring(argv[1])==L"--rebound-witness";
     bool recipeTesting=argc==4&&std::wstring(argv[1])==L"--recipe-witness";
     bool recipeLaunch=argc==3&&std::wstring(argv[1])==L"--recipe";
-    std::filesystem::path out=(twinReboundTesting||placementTesting||inspectorTesting||historyTesting||materialTesting||chuteTesting||geometryTesting||reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||reboundTesting||cascadeTesting||counterweightTesting)?std::filesystem::path(argv[2]):recipeTesting?std::filesystem::path(argv[3]):std::filesystem::path();
+    std::filesystem::path out=(splitReboundTesting||twinReboundTesting||placementTesting||inspectorTesting||historyTesting||materialTesting||chuteTesting||geometryTesting||reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||reboundTesting||cascadeTesting||counterweightTesting)?std::filesystem::path(argv[2]):recipeTesting?std::filesystem::path(argv[3]):std::filesystem::path();
     std::filesystem::path rec=(recipeTesting||recipeLaunch)?std::filesystem::path(argv[2]):std::filesystem::path();
     LocalFree(argv);
-    if(twinReboundTesting||placementTesting||inspectorTesting||historyTesting||materialTesting||chuteTesting||geometryTesting||reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||recipeTesting||reboundTesting||cascadeTesting||counterweightTesting) setFatalQuiet(true);
+    if(splitReboundTesting||twinReboundTesting||placementTesting||inspectorTesting||historyTesting||materialTesting||chuteTesting||geometryTesting||reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||recipeTesting||reboundTesting||cascadeTesting||counterweightTesting) setFatalQuiet(true);
     View v;
     if(recipeTesting||recipeLaunch)v.authored=tensile::loadRecipe(rec);
     v.selectTab(craneTesting?7:counterweightTesting?6:cascadeTesting?5:reboundTesting?4:recipeTesting||recipeLaunch?3:0);
@@ -1621,6 +1715,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     if(craneTesting) return craneWitness(v,out);
     if(counterweightTesting) return counterweightWitness(v,out);
     if(cascadeTesting) return cascadeWitness(v,out);
+    if(splitReboundTesting) return splitReboundWitness(v,out);
     if(twinReboundTesting) return twinReboundWitness(v,out);
     if(reboundTesting) return reboundWitness(v,out);
     if(recipeTesting) return recipeWitness(v,out);
@@ -1633,4 +1728,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     if(!hwnd) return 2;ShowWindow(hwnd,show);SetTimer(hwnd,1,12,nullptr);
     MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
     return int(msg.wParam);
-} catch(const std::exception& e) {if(wcsstr(GetCommandLineW(),L"--twin-rebound-witness")||wcsstr(GetCommandLineW(),L"--placement-workshop-witness")||wcsstr(GetCommandLineW(),L"--inspector-workshop-witness")||wcsstr(GetCommandLineW(),L"--history-workshop-witness")||wcsstr(GetCommandLineW(),L"--material-workshop-witness")||wcsstr(GetCommandLineW(),L"--chute-workshop-witness")||wcsstr(GetCommandLineW(),L"--geometry-workshop-witness")||wcsstr(GetCommandLineW(),L"--reverse-workshop-witness")||wcsstr(GetCommandLineW(),L"--freeform-workshop-witness")||wcsstr(GetCommandLineW(),L"--linked-relay-workshop-witness")||wcsstr(GetCommandLineW(),L"--workshop-witness")||wcsstr(GetCommandLineW(),L"--relay-witness")||wcsstr(GetCommandLineW(),L"--crane-witness")||wcsstr(GetCommandLineW(),L"--witness")||wcsstr(GetCommandLineW(),L"--recipe-witness")||wcsstr(GetCommandLineW(),L"--rebound-witness")||wcsstr(GetCommandLineW(),L"--cascade-witness")||wcsstr(GetCommandLineW(),L"--counterweight-witness"))std::fprintf(stderr,"%s\n",e.what());else MessageBoxA(nullptr,e.what(),"TENSILE startup error",MB_OK|MB_ICONERROR);return 3;}
+} catch(const std::exception& e) {if(wcsstr(GetCommandLineW(),L"--split-rebound-witness")||wcsstr(GetCommandLineW(),L"--twin-rebound-witness")||wcsstr(GetCommandLineW(),L"--placement-workshop-witness")||wcsstr(GetCommandLineW(),L"--inspector-workshop-witness")||wcsstr(GetCommandLineW(),L"--history-workshop-witness")||wcsstr(GetCommandLineW(),L"--material-workshop-witness")||wcsstr(GetCommandLineW(),L"--chute-workshop-witness")||wcsstr(GetCommandLineW(),L"--geometry-workshop-witness")||wcsstr(GetCommandLineW(),L"--reverse-workshop-witness")||wcsstr(GetCommandLineW(),L"--freeform-workshop-witness")||wcsstr(GetCommandLineW(),L"--linked-relay-workshop-witness")||wcsstr(GetCommandLineW(),L"--workshop-witness")||wcsstr(GetCommandLineW(),L"--relay-witness")||wcsstr(GetCommandLineW(),L"--crane-witness")||wcsstr(GetCommandLineW(),L"--witness")||wcsstr(GetCommandLineW(),L"--recipe-witness")||wcsstr(GetCommandLineW(),L"--rebound-witness")||wcsstr(GetCommandLineW(),L"--cascade-witness")||wcsstr(GetCommandLineW(),L"--counterweight-witness"))std::fprintf(stderr,"%s\n",e.what());else MessageBoxA(nullptr,e.what(),"TENSILE startup error",MB_OK|MB_ICONERROR);return 3;}

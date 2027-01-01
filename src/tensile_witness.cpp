@@ -3,10 +3,87 @@
 #include <cstdio>
 #include <exception>
 #include <array>
+#include <algorithm>
 #include <string_view>
 using namespace tensile;
 int main(int argc,char** argv) try {
     setFatalQuiet(true);
+    // Opt-in native diagnostic for the authored, movable split-Rebound layout.
+    // Record actual results without making an unqualified success/timing claim.
+    if(argc==3&&std::string_view(argv[1])=="rebound-layout"){
+        const auto authored=loadRecipe(argv[2]);
+        if(authored.kind!=Chamber::Rebound||authored.reboundMode!=3)return 2;
+        bool ok=true;
+        for(int control:{0,1}){
+            auto q=authored;if(control)q.reboundLayout.springMasks[1]=0;
+            SlingPress g(q);
+            const auto initial=g.particles();
+            for(int t=0;t<65;++t){g.setDraw((t+1)*.01f);g.advance();}
+            for(int t=0;t<85;++t){g.setLift((t+1)*.01f);g.advance();}
+            for(int t=0;t<120;++t)g.advance();
+            const auto before=g.frame();
+            const bool held=std::abs(g.draw()-.65f)<.002f&&std::abs(g.lift()-.85f)<.002f&&before.broken==0&&g.stats().badParticles==0;
+            ok&=held;
+            g.release();for(int t=0;t<535;++t){g.advance();if(int(g.frame().result)>=int(Result::Seated))break;}
+            const auto f=g.frame();
+            std::printf("layout control=%d masks=%u/%u links=%zu centers=%.2f/%.2f held=%d result=%d A/B=%u/%u fuses=%u seams=%u peaks=%.3f/%.3f dwell=%u bad=%u\n",
+                control,reboundSpringMask(q,0),reboundSpringMask(q,1),g.scene().links.size(),reboundBayCenter(q,0),reboundBayCenter(q,1),held,int(f.result),f.lower[0],f.lower[1],f.latchBroken,f.targetBroken,f.peakRamSpeed,f.peakCargoSpeed,f.settleTicks,g.stats().badParticles);
+            ok&=f.originalFound==550&&f.stockFound[0]==275&&f.stockFound[1]==275&&g.stats().badParticles==0&&g.draw()==g.target()&&g.lift()==g.liftTarget();
+            // This specific full-spring layout has a demonstrated two-stock result.
+            if(reboundSpringMask(authored,0)==63&&reboundSpringMask(authored,1)==63&&
+                authored.reboundLayout.couplerRows==0&&std::abs(reboundBayCenter(authored,0)+1.5f)<.001f&&
+                std::abs(reboundBayCenter(authored,1)-1.65f)<.001f)
+                ok&=control?(f.result==Result::Missed&&f.lower[0]==275&&f.lower[1]==0):
+                    (f.result==Result::Seated&&f.lower[0]==275&&f.lower[1]==275&&f.settleTicks==requiredSettledTicks);
+            g.reset();const auto& reset=g.particles();bool exact=reset.size()==initial.size();
+            for(size_t i=0;i<reset.size()&&exact;++i)exact=reset[i].id==initial[i].id&&reset[i].position.x==initial[i].position.x&&reset[i].position.y==initial[i].position.y&&reset[i].position.z==initial[i].position.z;
+            ok&=exact&&g.draw()==0&&g.lift()==0&&g.frame().broken==0;
+        }
+        return ok?0:1;
+    }
+    // Opt-in comparison for the new physical cross-bank connection.
+    // Both cases use identical input and local spring masks. A-only draw
+    // tests a transfer path to B without a B local restoring bank.
+    if(argc==3&&std::string_view(argv[1])=="rebound-coupler"){
+        const auto authored=loadRecipe(argv[2]);
+        if(authored.kind!=Chamber::Rebound||authored.reboundMode!=3||!authored.reboundLayout.couplerRows||
+            reboundSpringMask(authored,0)==0||reboundSpringMask(authored,1)!=0)return 2;
+        bool ok=true;float disconnectedB=0,connectedB=0;
+        for(bool connected:{false,true}){
+            auto q=authored;if(!connected)q.reboundLayout.couplerRows=0;
+            SlingPress g(q);const auto initial=g.particles();
+            const auto links=std::count_if(g.scene().links.begin(),g.scene().links.end(),[&](const auto& l){return reboundCouplerLink(g.scene(),l);});
+            for(int t=0;t<65;++t){g.setDraw((t+1)*.01f);g.advance();}
+            for(int t=0;t<120;++t)g.advance();
+            const auto before=g.frame();
+            const bool held=std::abs(g.draw()-.65f)<.002f&&g.lift()==0&&g.stats().badParticles==0&&before.broken==0&&before.couplerIntact==links;
+            ok&=held;g.release();float maxStrain=before.couplerMaxAbsStrain;
+            std::array<float,2> excursion{};
+            for(int t=0;t<535;++t){
+                g.advance();const auto& f=g.frame();
+                maxStrain=std::max(maxStrain,f.couplerMaxAbsStrain);
+                for(unsigned z=0;z<2;++z)excursion[z]=std::max(excursion[z],std::abs(f.ramCenterX[z]-before.ramCenterX[z]));
+                if(int(f.result)>=int(Result::Seated))break;
+            }
+            const auto f=g.frame();
+            (connected?connectedB:disconnectedB)=excursion[1];
+            std::printf("coupler connected=%d links=%zu intact=%u held=%d strain_max=%.6f ram_excursion_A/B=%.6f/%.6f end_A/B=%.5f/%.5f result=%d caught=%u/%u fuses=%u seams=%u bad=%u\n",
+                connected,size_t(links),f.couplerIntact,held,maxStrain,excursion[0],excursion[1],f.ramCenterX[0],f.ramCenterX[1],int(f.result),f.lower[0],f.lower[1],f.latchBroken,f.targetBroken,g.stats().badParticles);
+            ok&=f.originalFound==550&&f.stockFound[0]==275&&f.stockFound[1]==275&&f.couplerIntact==links&&g.stats().badParticles==0&&std::isfinite(maxStrain)&&std::isfinite(excursion[0])&&std::isfinite(excursion[1])&&g.draw()==g.target()&&g.lift()==g.liftTarget();
+            g.reset();const auto& reset=g.particles();bool exact=reset.size()==initial.size();
+            for(size_t i=0;i<reset.size()&&exact;++i)exact=reset[i].id==initial[i].id&&reset[i].position.x==initial[i].position.x&&reset[i].position.y==initial[i].position.y&&reset[i].position.z==initial[i].position.z;
+            ok&=exact&&g.draw()==0&&g.lift()==0&&g.frame().broken==0;
+        }
+        // Only the exact qualified alternating-row fixture has a motion
+        // envelope. Other authored masks remain diagnostic, not calibrated.
+        const bool qualified=authored.reboundLayout.couplerRows==85&&reboundSpringMask(authored,0)==63&&
+            std::abs(reboundBayCenter(authored,0)+1.15f)<.001f&&std::abs(reboundBayCenter(authored,1)-1.15f)<.001f;
+        if(qualified){
+            const bool motion=disconnectedB<.02f&&connectedB>.25f&&connectedB>disconnectedB+.2f;
+            std::printf("coupler motion contrast %s (not a stock-recovery claim)\n",motion?"PASS":"FAIL");ok&=motion;
+        }
+        return ok?0:1;
+    }
     if(argc>1&&std::string_view(argv[1])=="liftworks-relay"){
         bool ok=true;
         for(int mode:{1,2}){

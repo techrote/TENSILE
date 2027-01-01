@@ -86,3 +86,19 @@ set_tests_properties(native-liftworks-inspector-workshop PROPERTIES LABELS GPU W
 
 add_test(NAME native-liftworks-placement-workshop COMMAND tensile-play --placement-workshop-witness "${CMAKE_CURRENT_BINARY_DIR}/placement-workshop-witness")
 set_tests_properties(native-liftworks-placement-workshop PROPERTIES LABELS GPU WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+
+add_test(NAME native-twin-rebound COMMAND tensile-play --twin-rebound-witness "${CMAKE_CURRENT_BINARY_DIR}/twin-rebound-witness")
+set_tests_properties(native-twin-rebound PROPERTIES LABELS GPU)
+
+add_test(NAME native-split-rebound COMMAND tensile-play --split-rebound-witness "${CMAKE_CURRENT_BINARY_DIR}/split-rebound-witness")
+set_tests_properties(native-split-rebound PROPERTIES LABELS GPU)
+
+add_test(NAME native-rebound-authored-layout COMMAND tensile-witness rebound-layout
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tensile/rebound-layout.tensile")
+set_tests_properties(native-rebound-authored-layout PROPERTIES LABELS GPU)
+add_test(NAME native-rebound-authored-coupler COMMAND tensile-witness rebound-coupler
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tensile/rebound-coupled.tensile")
+set_tests_properties(native-rebound-authored-coupler PROPERTIES LABELS GPU)
+add_test(NAME native-rebound-coupler-view COMMAND tensile-play --recipe-witness
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tensile/rebound-coupled.tensile" "${CMAKE_CURRENT_BINARY_DIR}/rebound-coupler-witness")
+set_tests_properties(native-rebound-coupler-view PROPERTIES LABELS GPU)

@@ -1,0 +1,8 @@
+# Independent springs and optional crossed ram-to-ram shear coupler.
+# A acts on its own native spring bank; B has no restoring spring.
+tensile 1
+template rebound
+name Rebound Coupler - Alternate Rows
+bay_centers -1.15 1.15
+spring_masks 63 0
+coupler_rows 85

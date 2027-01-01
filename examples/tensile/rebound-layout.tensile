@@ -1,0 +1,6 @@
+# Bounded independent layout and spring-column graph. Start with all springs connected.
+tensile 1
+template rebound
+name Rebound Workshop - Spaced Banks
+bay_centers -1.50 1.65
+spring_masks 63 63
