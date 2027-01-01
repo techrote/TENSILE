@@ -40,6 +40,9 @@ void validateLiftworks(const RigRecipe& q){
     require(relay.mode>=0&&relay.mode<=5&&relay.width>=5&&relay.width<=17&&relay.height>=2&&relay.height<=12&&relay.dwellTicks>=1&&relay.dwellTicks<=120,"Invalid relay construction or link");
     require(relay.depth>=5&&relay.depth<=21&&relay.guardMask>=0&&relay.guardMask<=3&&relay.floorLayers>=1&&relay.floorLayers<=4&&std::isfinite(relay.floorY)&&relay.floorY>=.20f&&relay.floorY<=1.15f,"Invalid relay receiver geometry");
     require(relay.stockProfile>=0&&relay.stockProfile<=2,"Invalid B stock material profile");
+    // Minimum spacing clears the entire A shelf sweep, not merely its initial pose.
+    // Elevation bounds retain guide, stock and shelf clearance in the existing world.
+    require(std::isfinite(relay.offsetX)&&relay.offsetX>=2.50f&&relay.offsetX<=6.f&&std::isfinite(relay.shelfY)&&relay.shelfY>=1.90f&&relay.shelfY<=2.65f&&relay.shelfY+0.00001f>=relay.floorY+.95f,"B module placement outside physical clearance");
     require(!q.name.empty()&&q.name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_ .")==std::string::npos,"Invalid Liftworks name");
 }
 void validate(const RigRecipe& q){
@@ -62,7 +65,8 @@ void validate(const RigRecipe& q){
 }
 namespace {
 // Fixed, independently qualified Stage C fixture. Generic runtime motors and graph editing are later milestones.
-Scene buildRebound() {
+Scene buildRebound(int mode) {
+ require(mode>=0&&mode<=2,"Invalid Rebound mode");
  Scene s; s.boxMin={-2.0f,0,-1.1f};s.boxMax={2.2f,1.6f,1.1f};s.substeps=16;s.matCount=8;s.grips={{{-0.66f,.20f,0}}};
  std::array<std::vector<Link>,64> gs; std::vector<uint64_t> used; const float r=.022f,p=.044f;
  auto mat=[&](int i,float density,float stiff,float br,float fric){s.mat[i].density=density;s.mat[i].linkStiffness=stiff;s.mat[i].linkBreak=br;s.mat[i].friction=fric;s.mat[i].linkDamping=.006f;};
@@ -89,6 +93,30 @@ Scene buildRebound() {
  for(int x=0;x<55;x++)for(int z:{0,1,43,44})add(-1.8f+x*p,.03f,-.968f+z*p,2,kFlagPinned);
  for(int z=0;z<45;z++)for(int y=0;y<10;y++)add(1.65f,.029f+y*p,-.968f+z*p,2,kFlagPinned);
  s.groupStart={0};for(const auto& g:gs)if(!g.empty()){s.links.insert(s.links.end(),g.begin(),g.end());s.groupStart.push_back(uint32_t(s.links.size()));}
+ if(mode) {
+    // Two genuine bays with one shared displacement-controlled lug group.
+    // Preserve all original material and link rest lengths. Combining disjoint
+    // colour groups (rather than concatenating group tables) remains race free.
+    constexpr float shift=1.15f;
+    const auto n=uint32_t(s.pos.size());
+    const auto basePos=s.pos;const auto baseVel=s.vel;const auto basePhase=s.phase;const auto baseSource=s.source;
+    for(auto& pos:s.pos)pos.z-=shift;
+    for(auto pos:basePos){pos.z+=shift;s.pos.push_back(pos);}
+    s.vel.insert(s.vel.end(),baseVel.begin(),baseVel.end());
+    s.phase.insert(s.phase.end(),basePhase.begin(),basePhase.end());
+    s.source.insert(s.source.end(),baseSource.begin(),baseSource.end());
+    const auto baseLinks=s.links;const auto baseGroups=s.groupStart;
+    s.links.clear();s.groupStart={0};
+    for(size_t g=1;g<baseGroups.size();++g){
+        for(auto i=baseGroups[g-1];i<baseGroups[g];++i)s.links.push_back(baseLinks[i]);
+        for(auto i=baseGroups[g-1];i<baseGroups[g];++i){
+            auto l=baseLinks[i];if(mode==2&&l.material==0)continue;
+            l.a+=n;l.b+=n;s.links.push_back(l);
+        }
+        s.groupStart.push_back(uint32_t(s.links.size()));
+    }
+    s.boxMin.z-=shift;s.boxMax.z+=shift;
+ }
  return s;
 }
 
@@ -126,7 +154,7 @@ Scene buildCascade(int variant){
 Scene buildCounterweight(bool light,bool interlock,const LiftConstructionRecipe& c,const LiftRelayRecipe& relay){
  Scene s;s.boxMin={-2.5f,0,-1.0f};s.boxMax={2.5f,3.5f,1.0f};s.substeps=16;s.matCount=5;s.grips={{{-1.60f,1.43f,0}}}; 
   if(interlock){s.boxMax.x=5.2f;s.matCount=7;s.grips.push_back({{3.22f,2.10f,0}});}
-  if(interlock&&relay.mode){s.boxMax.x+=liftRelayOffset;s.matCount=8;s.grips.push_back({{3.22f+liftRelayOffset,2.10f,0}});}
+  if(interlock&&relay.mode){s.boxMax.x+=relay.offsetX;s.matCount=8;s.grips.push_back({{3.22f+relay.offsetX,relay.shelfY,0}});}
  constexpr int nx=81, ny=7,nz=21;constexpr float p=.044f,r=.022f,cy=1.50f;
  std::array<std::vector<Link>,64> g;std::vector<uint64_t> used;
  auto mat=[&](int i,float d,float st,float fr){s.mat[i].density=d;s.mat[i].linkStiffness=st;s.mat[i].friction=fr;s.mat[i].linkDamping=.08f;s.mat[i].linkBreak=0;};
@@ -180,26 +208,26 @@ Scene buildCounterweight(bool light,bool interlock,const LiftConstructionRecipe&
     // It has its own reinforced floor/guards. The source-4 receiver observation
     // is the only input to the optional source-5 actuator link.
     if(relay.mode){
-      const float dx=liftRelayOffset;
+      const float dx=relay.offsetX, dy=relay.shelfY-2.10f;
       mat(7,1.2f,1e10f,.08f);
       if(relay.stockProfile==1)mat(7,2.4f,6e4f,.18f);
       if(relay.stockProfile==2){mat(7,1.2f,6e4f,.08f);s.mat[7].linkBreak=.10f;}
-      block(relay.width,relay.height,relay.depth,dx+2.91f+(15-relay.width)*.5f*p,2.144f,-10*p+(21-relay.depth)*.5f*p,7,5);
+      block(relay.width,relay.height,relay.depth,dx+2.91f+(15-relay.width)*.5f*p,2.144f+dy,-10*p+(21-relay.depth)*.5f*p,7,5);
       for(int z=-11;z<=11;z++)for(int x=0;x<19;x++){
-        add(dx+2.82f+x*p,2.10f,z*p,6,heldBy(2));
+        add(dx+2.82f+x*p,relay.shelfY,z*p,6,heldBy(2));
         for(int l=0;l<relay.floorLayers;l++)add(dx+2.82f+x*p,relay.floorY-l*p,z*p,4,kFlagPinned);
       }
       // Optional vertical chute is pinned material below the moving shelf envelope.
-      // Stay a diameter plus margin below the shelf centres (2.10 m).
+      // Stay a diameter plus margin below the authored shelf centres.
       int rows=14;
-      if(relay.chute)while(relay.floorY+(rows+1)*p<=2.05f)++rows;
+      if(relay.chute)while(relay.floorY+(rows+1)*p<=2.05f+dy)++rows;
       for(int z=-11;z<=11;z++){
         for(int y=0;y<rows;y++){
           const float Y=.544f+y*p+(relay.floorY-.50f);
           if(relay.guardMask&1)add(dx+2.78f,Y,z*p,4,kFlagPinned);
           if(relay.guardMask&2)add(dx+3.656f,Y,z*p,4,kFlagPinned);
         }
-        for(int y=0;y<13;y++)add(dx+3.656f,2.19f+y*p,z*p,4,kFlagPinned);
+        for(int y=0;y<13;y++)add(dx+3.656f,2.19f+y*p+dy,z*p,4,kFlagPinned);
       }
       // Transverse walls sit one pitch outside the original floor and shelf width.
       // Leave side guard choice meaningful: an omitted x wall remains open.
@@ -320,6 +348,7 @@ RigRecipe loadRecipe(const std::filesystem::path& file){
             else if(key=="relay"){auto& r=q.liftRelay;ok=bool(row>>r.mode>>r.width>>r.height>>r.dwellTicks);}
             else if(key=="relay_geometry"){auto& r=q.liftRelay;ok=bool(row>>r.depth>>r.floorY>>r.guardMask>>r.floorLayers);}
             else if(key=="relay_stock")ok=bool(row>>q.liftRelay.stockProfile);
+            else if(key=="relay_placement")ok=bool(row>>q.liftRelay.offsetX>>q.liftRelay.shelfY);
             else if(key=="relay_chute"){int active=0;ok=bool(row>>active)&&(active==0||active==1);q.liftRelay.chute=active==1;}
             else fail("unsupported Liftworks field");
         }
@@ -344,7 +373,7 @@ RigRecipe loadRecipe(const std::filesystem::path& file){
         std::string extra;if(!ok||(row>>extra))fail("invalid field values");
     }
     require(header&&templ,"Recipe is missing version or template");
-    if(q.interlock){validateLiftworks(q);if(q.liftRelay.mode)q.boxMax.x=5.2f+liftRelayOffset;}else validate(q);return q;
+    if(q.interlock){validateLiftworks(q);if(q.liftRelay.mode)q.boxMax.x=5.2f+q.liftRelay.offsetX;}else validate(q);return q;
 }
 std::string encodeLiftworksRecipe(const RigRecipe& q){
     validateLiftworks(q);
@@ -364,6 +393,7 @@ std::string encodeLiftworksRecipe(const RigRecipe& q){
     if(r.depth!=21||r.floorY!=.50f||r.guardMask!=3||r.floorLayers!=3)out<<"relay_geometry "<<r.depth<<' '<<r.floorY<<' '<<r.guardMask<<' '<<r.floorLayers<<'\n';
     if(r.stockProfile)out<<"relay_stock "<<r.stockProfile<<'\n';
     if(r.chute)out<<"relay_chute 1\n";
+    if(r.offsetX!=liftRelayOffset||r.shelfY!=2.10f)out<<"relay_placement "<<r.offsetX<<' '<<r.shelfY<<'\n';
     return out.str();
 }
 uint32_t liftPlatenCount(const RigRecipe& q){
@@ -383,7 +413,7 @@ bool liftPlatenSettled(const RigRecipe& q,const Frame& f){
 uint32_t liftRelayCount(const RigRecipe& q){return q.interlock&&q.liftRelay.mode?uint32_t(q.liftRelay.width*q.liftRelay.height*q.liftRelay.depth):0;}
 bool liftRelayInReceiver(const RigRecipe& q,Vec3 p){
     const float floor=q.liftRelay.floorY;
-    return p.y>floor&&p.y<1.46f+(floor-.50f)&&p.x>2.70f+liftRelayOffset&&p.x<3.75f+liftRelayOffset&&std::abs(p.z)<.60f;
+    return p.y>floor&&p.y<1.46f+(floor-.50f)&&p.x>2.70f+q.liftRelay.offsetX&&p.x<3.75f+q.liftRelay.offsetX&&std::abs(p.z)<.60f;
 }
 bool liftRelaySettled(const RigRecipe& q,const Frame& f){
     const auto n=liftRelayCount(q);
@@ -436,9 +466,15 @@ void updateLiftSensorLatch(const LiftSensorRecipe& a,Frame& f,bool qualified){
 float advanceShelfTravel(const LiftSensorRecipe& a,const Frame& f){
     return f.interlockTripped?std::min(1.f,f.interlockTravel+1.f/a.shelfTicks):f.interlockTravel;
 }
+RigRecipe reboundRecipe(int mode){
+    require(mode>=0&&mode<=2,"Invalid Rebound mode");
+    auto q=builtInRecipe(Chamber::Rebound);q.reboundMode=mode;
+    if(mode){q.name=mode==1?"Twin Rebound - shared draw":"Twin Rebound - far bank disconnected";q.cargoShape[2]*=2;q.boxMin.z-=1.15f;q.boxMax.z+=1.15f;}
+    return q;
+}
 Scene buildRigScene(const RigRecipe& q){
     if(q.kind==Chamber::Crane) return buildCrane();
-    if(q.kind==Chamber::Rebound) return buildRebound();
+    if(q.kind==Chamber::Rebound) return buildRebound(q.reboundMode);
     if(q.kind==Chamber::Cascade) return buildCascade(q.cascadeMode);
     if(q.kind==Chamber::Counterweight){if(q.interlock)validateLiftworks(q);return buildCounterweight(q.lightCounterweight,q.interlock,q.liftConstruction,q.liftRelay);}
     validate(q);
@@ -602,6 +638,7 @@ void SlingPress::advanceRebound() {
     const auto bits=brokenMask();
     frame_.broken=frame_.latchBroken=frame_.targetBroken=0;
     frame_.ramX=frame_.springExtension=frame_.speed=0;frame_.cargo={};frame_.inside=frame_.originalFound=0;
+    frame_.stockFound={};frame_.lower={};
     unsigned ramCount=0,springCount=0,latchCount=0,targetCount=0;
     std::vector<const ParticleSample*> byId(scene_.pos.size(),nullptr);
     for(const auto& a:particles_){
@@ -612,7 +649,11 @@ void SlingPress::advanceRebound() {
             ++frame_.originalFound;frame_.speed=std::max(frame_.speed,speed);
             frame_.peakCargoSpeed=std::max(frame_.peakCargoSpeed,speed);
             const auto x=a.position;
-            frame_.inside+=inside(x,recipe_.goalMin,recipe_.goalMax);
+            const auto bay=recipe_.reboundMode&&a.id>scene_.pos.size()/2?1u:0u;
+            const float shift=recipe_.reboundMode?(bay?1.15f:-1.15f):0.f;
+            auto local=x;local.z-=shift;
+            const bool caught=inside(local,recipe_.goalMin,recipe_.goalMax);
+            ++frame_.stockFound[bay];frame_.lower[bay]+=caught;frame_.inside+=caught;
             frame_.cargo.x+=x.x/cargoCount_;frame_.cargo.y+=x.y/cargoCount_;frame_.cargo.z+=x.z/cargoCount_;
         }
     }

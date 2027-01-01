@@ -92,7 +92,7 @@ struct View {
         v=tensile::sectionPlane(workshop->preview(),axis,v+.01f*d);
     }
     std::wstring workshopStatus;
-    int selectedTab=0,cascadeMode=0;
+    int selectedTab=0,cascadeMode=0,reboundMode=0;
     bool lightCounterweight=false;
     bool interlock=false;
     bool dragging=false, paused=false, up=false, down=false, liftUp=false, liftDown=false, lowerUp=false, lowerDown=false, fine=false, showStrain=true, cutaway=true;
@@ -202,8 +202,8 @@ struct View {
     }
     void selectTab(int tab) {
         stopInput();game.reset();
-        game=tab==7?std::make_unique<tensile::SlingPress>(Chamber::Crane):tab==6?std::make_unique<tensile::SlingPress>(tensile::counterweightRecipe(lightCounterweight,interlock)):tab==3?std::make_unique<tensile::SlingPress>(authored):tab==5?std::make_unique<tensile::SlingPress>(tensile::cascadeRecipe(cascadeMode)):std::make_unique<tensile::SlingPress>(tab==4?Chamber::Rebound:Chamber(tab));
-        selectedTab=tab;paused=false;carry=0;camera=tab>=6||counterweight()?1:2;liftSelected=false;zoom=1;handleVisible=liftVisible=false;
+        game=tab==7?std::make_unique<tensile::SlingPress>(Chamber::Crane):tab==6?std::make_unique<tensile::SlingPress>(tensile::counterweightRecipe(lightCounterweight,interlock)):tab==3?std::make_unique<tensile::SlingPress>(authored):tab==5?std::make_unique<tensile::SlingPress>(tensile::cascadeRecipe(cascadeMode)):tab==4?std::make_unique<tensile::SlingPress>(tensile::reboundRecipe(reboundMode)):std::make_unique<tensile::SlingPress>(Chamber(tab));
+        selectedTab=tab;paused=false;carry=0;camera=tab==4&&reboundMode?0:tab>=6||counterweight()?1:2;liftSelected=false;zoom=1;handleVisible=liftVisible=false;
     }
     bool canDraw() const {return game->frame().result==Result::Ready||game->frame().result==Result::Drawing||(tensile::liftFreeform(game->recipe())&&game->frame().result==Result::Released);}
     void stopInput() { dragging=false; up=down=liftUp=liftDown=lowerUp=lowerDown=fine=false; }
@@ -310,6 +310,7 @@ struct View {
         if(k=='7'||k==VK_F7) {selectTab(6);return;}
         if(k=='M'&&counterweight()&&selectedTab==3&&authored.interlock){authored.lightCounterweight=!authored.lightCounterweight;selectTab(3);return;}
         if(k=='M'&&counterweight()) {if(lightCounterweight)interlock=!interlock;lightCounterweight=!lightCounterweight;selectTab(6);return;}
+        if(k=='M'&&rebound()) {reboundMode=(reboundMode+1)%3;selectTab(4);return;}
         if(k=='M'&&cascade()) {cascadeMode=(cascadeMode+1)%5;selectTab(5);return;}
         if(k==VK_TAB&&twoGrip()) {stopInput();liftSelected=!liftSelected;return;}
         if(k=='R') {stopInput();game->reset();paused=false;carry=0;}
@@ -417,10 +418,10 @@ struct View {
         label({l.preview.left+7,l.preview.top+2,l.preview.right-5,l.preview.top+23},L"Centre slice: teal lever | amber payload | terracotta ballast / platen | green shelf",muted);
         const auto& a=q.liftSensor;const auto& c=q.liftConstruction;
         auto d=[](float v){std::wostringstream out;out<<std::fixed<<std::setprecision(2)<<v;return out.str();};
-        const std::array<const wchar_t*,int(LiftField::Count)> names={L"Ballast",L"Min payload Y (m)",L"Centre payload Y (m)",L"Max ballast Y (m)",L"Max speed (m/s)",L"Dwell (ticks)",L"Shelf travel (m)",L"Shelf duration (ticks)",L"Platen width",L"Platen height",L"Platen depth",L"Catch floor (m)",L"Guard rows",L"Side guards",L"Upper retainer",L"Floor layers",L"Relay wiring",L"B width",L"B height",L"Relay dwell (ticks)",L"B depth",L"B catch floor (m)",L"B side guards",L"B floor layers",L"B tall chute",L"B stock material"};
+        const std::array<const wchar_t*,int(LiftField::Count)> names={L"Ballast",L"Min payload Y (m)",L"Centre payload Y (m)",L"Max ballast Y (m)",L"Max speed (m/s)",L"Dwell (ticks)",L"Shelf travel (m)",L"Shelf duration (ticks)",L"Platen width",L"Platen height",L"Platen depth",L"Catch floor (m)",L"Guard rows",L"Side guards",L"Upper retainer",L"Floor layers",L"Relay wiring",L"B width",L"B height",L"Relay dwell (ticks)",L"B depth",L"B catch floor (m)",L"B side guards",L"B floor layers",L"B tall chute",L"B stock material",L"B offset X (m)",L"B shelf Y (m)"};
         const wchar_t* guards[]={L"None",L"Left",L"Right",L"Both"};
         const wchar_t* relayModes[]={L"Absent",L"Linked",L"Isolated",L"Arrival",L"Freeform",L"Reverse (B->A)"};
-        const std::array<std::wstring,int(LiftField::Count)> values={q.lightCounterweight?L"Light":L"Dense",d(a.payloadMinY),d(a.payloadCenterY),d(a.ballastMaxY),d(a.maxSpeed),std::to_wstring(a.dwellTicks),d(a.shelfDistance),std::to_wstring(a.shelfTicks),std::to_wstring(c.platenShape[0]),std::to_wstring(c.platenShape[1]),std::to_wstring(c.platenShape[2]),d(c.floorY),std::to_wstring(c.guardRows),guards[c.guardMask],c.retainer?L"On":L"Off",std::to_wstring(c.floorLayers),relayModes[q.liftRelay.mode],std::to_wstring(q.liftRelay.width),std::to_wstring(q.liftRelay.height),std::to_wstring(q.liftRelay.dwellTicks),std::to_wstring(q.liftRelay.depth),d(q.liftRelay.floorY),guards[q.liftRelay.guardMask],std::to_wstring(q.liftRelay.floorLayers),q.liftRelay.chute?L"On":L"Off",q.liftRelay.stockProfile==0?L"Rigid":q.liftRelay.stockProfile==1?L"Heavy soft":L"Brittle"};
+        const std::array<std::wstring,int(LiftField::Count)> values={q.lightCounterweight?L"Light":L"Dense",d(a.payloadMinY),d(a.payloadCenterY),d(a.ballastMaxY),d(a.maxSpeed),std::to_wstring(a.dwellTicks),d(a.shelfDistance),std::to_wstring(a.shelfTicks),std::to_wstring(c.platenShape[0]),std::to_wstring(c.platenShape[1]),std::to_wstring(c.platenShape[2]),d(c.floorY),std::to_wstring(c.guardRows),guards[c.guardMask],c.retainer?L"On":L"Off",std::to_wstring(c.floorLayers),relayModes[q.liftRelay.mode],std::to_wstring(q.liftRelay.width),std::to_wstring(q.liftRelay.height),std::to_wstring(q.liftRelay.dwellTicks),std::to_wstring(q.liftRelay.depth),d(q.liftRelay.floorY),guards[q.liftRelay.guardMask],std::to_wstring(q.liftRelay.floorLayers),q.liftRelay.chute?L"On":L"Off",q.liftRelay.stockProfile==0?L"Rigid":q.liftRelay.stockProfile==1?L"Heavy soft":L"Brittle",d(q.liftRelay.offsetX),d(q.liftRelay.shelfY)};
         for(int i=0;i<int(LiftField::Count);i++){
             auto r=l.rows[i];solid(r,RGB(29,40,46));label({r.left+4,r.top,r.right-4,r.bottom-20},names[i],muted);
             label({r.left+32,r.bottom-20,r.right-32,r.bottom-2},values[i],pale,DT_CENTER|DT_VCENTER);
@@ -449,7 +450,7 @@ struct View {
         const float centerX=selectedTab>=3?(recipe.boxMax.x+recipe.boxMin.x)*.5f:0.f;
         const float centerZ=selectedTab>=3?(recipe.boxMax.z+recipe.boxMin.z)*.5f:0.f;
         scale=std::max(1.f,std::min((w-80)/(selectedTab>=3?xExtent+std::abs(skew)*zExtent+.15f:3.2f),(hudTop-116)/(selectedTab>=3?yExtent+std::abs(tilt)*zExtent+.06f:1.76f))*zoom);
-        const float cy=hudTop-24+(zoom-1.f)*scale*.65f;
+        const float cy=hudTop-24+(zoom-1.f)*scale*.65f-(recipe.reboundMode?std::abs(tilt)*zExtent*.5f*scale:0.f);
         auto project=[&](Vec3 p)->POINT {
             return {LONG(w*(selectedTab>=3?.5f:.45f)+scale*(p.x-centerX+skew*(p.z-centerZ))),LONG(cy-scale*(p.y-recipe.boxMin.y-tilt*(p.z-centerZ)))};
         };
@@ -570,9 +571,15 @@ struct View {
         };
         if(rebound()){
             auto labelWorld=[&](Vec3 p,const wchar_t* n,COLORREF c){const auto s=project(p);label(s.x,s.y,n,c);};
-            labelWorld({-.36f,1.30f,0},L"BREAKAWAY CURTAIN",amber);
-            labelWorld({.72f,.64f,.38f},L"RECOVERY BAY",teal);
-            labelWorld({-1.65f,.65f,.42f},L"TENSION BANKS",teal);
+            if(recipe.reboundMode){
+                labelWorld({-.36f,1.30f,-1.15f},L"BAY A",amber);
+                labelWorld({-.36f,1.30f,1.15f},recipe.reboundMode==2?L"BAY B / NO SPRINGS":L"BAY B",amber);
+                labelWorld({-1.65f,.65f,0},L"SHARED DRAW",teal);
+            }else{
+                labelWorld({-.36f,1.30f,0},L"BREAKAWAY CURTAIN",amber);
+                labelWorld({.72f,.64f,.38f},L"RECOVERY BAY",teal);
+                labelWorld({-1.65f,.65f,.42f},L"TENSION BANKS",teal);
+            }
         }
         if(crane()&&game->craneRecovery()){auto jaw=project(game->recoveryJaw());ring(jaw,10,game->craneGrabbed()?amber:teal);line(project(game->cranePose(game->draw(),game->lift())),jaw,teal,2);if(game->craneGrabbed()){auto center=project(game->craneGrabCenter());line(jaw,center,amber,2);ring(center,5,amber);}}
         if(crane()) {auto hook=project(game->cranePose(game->draw(),game->lift()));line(project({-1.4f,2.62f,0}),project({1.4f,2.62f,0}),muted,4);line(project({game->cranePose(game->draw(),game->lift()).x,2.62f,0}),hook,teal,3);ring(hook,gripRadius(),teal);auto a=project({.95f,.10f,0}),b=project({1.87f,.10f,0});line({a.x,a.y+4},{b.x,b.y+4},amber,2);if(w>=850){label(a.x,a.y-22,L"RECEIVER",amber);auto wall=project({.0f,1.04f,0});label(wall.x+8,wall.y-14,L"CLEARANCE",muted);}if(canDraw()){handle=hook;handleVisible=true;}label(18,105,L"RAIL / HOIST  |  kinematic actuator, flexible native suspension",muted);}
@@ -584,7 +591,7 @@ struct View {
             loc({-2.30f,.42f,0},L"LOWER STOP",muted);
             line(project({.30f,2.0f,0}),project({2.f,2.0f,0}),RGB(89,117,86),1);loc({2.03f,2.05f,0},L"2m",muted);
             if(recipe.interlock){loc({2.85f,2.72f,0},L"PLATEN A",amber);loc({2.8f,recipe.liftConstruction.floorY-.06f,0},L"BOTTOM STOP",muted);loc({3.f+recipe.liftSensor.shelfDistance*game->frame().interlockTravel,1.94f,0},L"SHELF A",teal);
-                if(recipe.liftRelay.mode){const float dx=tensile::liftRelayOffset;loc({2.85f+dx,2.86f,0},L"PLATEN B",amber);loc({3.f+dx+1.12f*game->frame().relayTravel,1.94f,0},L"SHELF B",teal);line(project({3.7f,1.14f,0}),project({2.7f+dx,1.14f,0}),recipe.liftRelay.mode!=2?teal:muted,2);loc({4.15f,1.12f,0},recipe.liftRelay.mode==1?L"A REST -> B":recipe.liftRelay.mode==2?L"LINK OPEN":recipe.liftRelay.mode==5?L"B ARRIVAL -> A":L"A ARRIVAL -> B",muted);}
+                if(recipe.liftRelay.mode){const float dx=recipe.liftRelay.offsetX,dy=recipe.liftRelay.shelfY-2.10f;loc({2.85f+dx,2.86f+dy,0},L"PLATEN B",amber);loc({3.f+dx+1.12f*game->frame().relayTravel,1.94f+dy,0},L"SHELF B",teal);line(project({3.7f,1.14f,0}),project({2.7f+dx,1.14f,0}),recipe.liftRelay.mode!=2?teal:muted,2);loc({(3.7f+2.7f+dx)*.5f,1.12f,0},recipe.liftRelay.mode==1?L"A REST -> B":recipe.liftRelay.mode==2?L"LINK OPEN":recipe.liftRelay.mode==5?L"B ARRIVAL -> A":L"A ARRIVAL -> B",muted);}
             }
         }
         if(cascade()&&w>=850){
@@ -637,11 +644,11 @@ struct View {
                 break;
         }
         if(rebound()){
-            if(f.result==Result::Ready){status=L"READY";advice=L"Draw the latch ring left to tension the banks, then release.";}
+            if(f.result==Result::Ready){status=L"READY";advice=recipe.reboundMode?L"Draw both bays together; try 65% or 85%. Too much energy can spill stock.":L"Draw the latch ring left to tension the banks, then release.";}
             if(f.result==Result::Drawing){status=L"ELASTIC BANKS LOADING";advice=L"Observe actual stretch; release when ready.";}
             if(f.result==Result::Released){status=L"LATCH RELEASED / NATIVE REBOUND";advice=L"Ram opens the seam; the original stock must come to rest past the curtain.";}
             if(f.result==Result::Seated){status=L"BREACH AND RECOVERY - COMPLETE";advice=L"Seam severed; original stock at rest. Retry to compare tension.";}
-            if(f.result==Result::Missed){status=L"BREACH INCOMPLETE";advice=L"Latch may snap without enough stored tension to deliver stock. Retry.";}
+            if(f.result==Result::Missed){status=L"BREACH INCOMPLETE";advice=recipe.reboundMode?L"Breach does not guarantee recovery. Watch each bay; retry with a different draw.":L"Latch may snap without enough stored tension to deliver stock. Retry.";}
             if(f.result==Result::Torn)advice=L"Unexpected collateral fracture. Retry.";
         }
         if(crane()){status=f.result==Result::Seated?L"GANTRY TRANSFER COMPLETE":f.result==Result::Missed?L"RECEIVER MISSED":f.result==Result::Released?(game->craneRecovery()?L"RECOVERY SPRING RELEASE":L"NATIVE LATCH RELEASE"):game->craneBlocked()?L"CLEARANCE INTERLOCK":(game->craneRecovery()?(game->craneGrabbed()?L"RECOVERY JAW / NATIVE SPRING":L"RECOVERY JAW / EMPTY"):L"GANTRY / SUSPENDED LOAD");advice=f.result==Result::Seated?L"All original stock settled; R retries.":f.result==Result::Missed?L"U: recover in the same world; broken latches stay broken.":f.result==Result::Released?L"Allow the actual cargo to settle in the receiver.":game->craneRecovery()?(game->craneGrabbed()?L"Raise the recovered load above the wall, traverse and release.":L"Align jaw ring on original cargo; G grabs within reach."):L"Lift above the barrier; traverse, lower, then unlatch over the right deck.";}
@@ -686,7 +693,7 @@ struct View {
         button(workshopButton(w),L"WORKSHOP (B)");
         static constexpr const wchar_t* tabNames[]={L"1  Sling",L"2  Bridge",L"3  Transfer",L"4  Authored",L"5  Rebound",L"6  Cascade",L"7  Balance",L"8  Gantry"};
         for(int i=0;i<8;i++) button(l.tabs[i],tabNames[i],true,selectedTab==i);
-        label(18,75,crane()?L"A/D trolley, W/S hoist or drag. Space release. U recover missed load; G catch.":counterweight()?(tensile::liftFreeform(recipe)?L"W/S support; J drop A; K drop B. Space arms link; R reset.":selectedTab==3?L"Drag support down or W/S. M: compare ballast in this authored rig. Space: assess.":L"Drag support down or W/S. M: dense/light and Interlock variants. Space: assess."):cascade()?L"A/D light gate; E/Q dense gate. Tab W/S. M: fresh rig. Space: assess.":rebound()?L"Drag latch left; S/Down preload, W/Up ease. Space releases. Shift fine.":transfer()?L"Drag the rings; A/D lift, E/Q lower. Tab selects W/S. Shift fine."
+        label(18,75,crane()?L"A/D trolley, W/S hoist or drag. Space release. U recover missed load; G catch.":counterweight()?(tensile::liftFreeform(recipe)?L"W/S support; J drop A; K drop B. Space arms link; R reset.":selectedTab==3?L"Drag support down or W/S. M: compare ballast in this authored rig. Space: assess.":L"Drag support down or W/S. M: dense/light and Interlock variants. Space: assess."):cascade()?L"A/D light gate; E/Q dense gate. Tab W/S. M: fresh rig. Space: assess.":rebound()?L"Drag left or S preload; W ease. Space releases. M: single / twin / disconnected.":transfer()?L"Drag the rings; A/D lift, E/Q lower. Tab selects W/S. Shift fine."
                     :bridge()?L"Drag teal ring right; W/S or arrows. Orange links form the seam. Shift fine."
                                :L"Drag teal ring down; W/S or arrows. Shift fine. Wheel zoom.",muted);
         solid({0,hudTop,w,h},RGB(23,31,37));
@@ -699,6 +706,7 @@ struct View {
         else if(counterweight())label(18,hudTop+46,L"PAYLOAD ABOVE 2m "+std::to_wstring(f.inside)+L"/"+cargoCount+L"  |  payload / ballast Y "+std::to_wstring(int(f.stockCenterY[0]*100))+L"/"+std::to_wstring(int(f.stockCenterY[1]*100))+L" cm",pale);
         else if(cascade()&&cascadeMode>=3)label(18,hudTop+46,L"PRIMARY "+std::to_wstring(f.primarySeamBroken)+L"/213  | SECONDARY "+std::to_wstring(f.secondarySeamBroken)+L"/213  | CAUGHT "+std::to_wstring(f.lower[0]+f.lower[1])+L"  | FLOOR "+std::to_wstring(f.floorEver[0]+f.floorEver[1]),pale);
         else if(cascade())label(18,hudTop+46,L"UP ZONE "+std::to_wstring(f.upper[0])+L"/"+std::to_wstring(f.upper[1])+L"  |  LOW ZONE "+std::to_wstring(f.lower[0])+L"/"+std::to_wstring(f.lower[1])+L"  |  SEAM "+std::to_wstring(f.seamBroken)+L"/"+std::to_wstring(game->seamLinks())+L"  |  FLOOR BAND EVER "+std::to_wstring(f.floorEver[0]+f.floorEver[1]),pale);
+        else if(rebound()&&recipe.reboundMode)label(18,hudTop+46,L"A "+std::to_wstring(f.lower[0])+L"/275 | B "+std::to_wstring(f.lower[1])+L"/275 | FUSES "+std::to_wstring(f.latchBroken)+L"/"+std::to_wstring(latchTotal)+L" | SEAMS "+std::to_wstring(f.targetBroken)+L"/"+std::to_wstring(targetTotal),pale);
         else if(rebound())label(18,hudTop+46,L"FUSES "+std::to_wstring(f.latchBroken)+L"/"+std::to_wstring(latchTotal)+L"  |  SEAM "+std::to_wstring(f.targetBroken)+L"/"+std::to_wstring(targetTotal)+L"  |  RECOVERY ZONE "+std::to_wstring(f.inside)+L"/"+cargoCount,pale);
         else label(18,hudTop+46,L"IN CATCHER "+std::to_wstring(f.inside)+L"/"+cargoCount+L"  |  original "+std::to_wstring(f.originalFound)+L"/"+cargoCount+L"  |  "+(bridge()?L"seam "+std::to_wstring(f.seamBroken)+L"/"+std::to_wstring(game->seamLinks()):L"broken "+std::to_wstring(f.broken))+L"  |  strain "+std::to_wstring(int(peak*100))+L"%",pale);
         const int left=18,barW=std::max(72,std::min(260,w/3));
@@ -987,6 +995,38 @@ int reboundWitness(View& v,const std::filesystem::path& out){
     auto quantile=[](std::vector<float> v,float q){std::sort(v.begin(),v.end());return v.empty()?0.f:v[size_t((v.size()-1)*q)];};
     std::printf("released active ticks=%zu solver_ms_p50=%.3f solver_ms_p95=%.3f native_step_wall_ms_p50=%.3f native_step_wall_ms_p95=%.3f (not renderer FPS)\n",gpuMs.size(),quantile(gpuMs,.5f),quantile(gpuMs,.95f),quantile(wallMs,.5f),quantile(wallMs,.95f));
     cap(L"08-rebound-complete.bmp");
+    return ok?0:1;
+}
+int twinReboundWitness(View& v,const std::filesystem::path& out){
+    std::filesystem::create_directories(out);bool ok=true;
+    auto check=[&](bool x,const char* n){std::printf("%s %s\n",x?"PASS":"FAIL",n);ok&=x;};
+    auto run=[&](int mode,float stroke){
+        check(v.game->recipe().reboundMode==mode&&v.game->cargoCount()==550&&v.game->scene().pos.size()==7920,
+              "M selects actual dual-sized rig");
+        check(v.capture(out/(mode==1?(stroke<.99f?L"01-twin-start.bmp":L"03-overdraw-start.bmp"):(stroke<.99f?L"05-isolated-start.bmp":L"07-isolated-full-start.bmp")),1120,780),"dual chamber native capture");
+        if(mode==1&&stroke<.99f)check(v.capture(out/L"00-twin-compact.bmp",704,491),"compact shared draw chamber capture");
+        auto initial=v.game->particles();
+        v.game->setDraw(stroke);for(int i=0;i<120;++i)v.step();
+        check(std::abs(v.game->draw()-stroke)<.001f&&v.game->frame().broken==0,"full shared draw, no premature break");
+        check(v.game->frame().stockFound[0]==275&&v.game->frame().stockFound[1]==275,"both separate original inventories retained");
+        v.key(VK_SPACE,true);
+        for(int i=0;i<535;++i)v.step();
+        const auto f=v.game->frame();
+        for(unsigned b=0;b<2;++b){float x=0,y=0,z=0;unsigned n=0;for(auto a:v.game->particles())if(a.source==1&&a.material==1&&unsigned(a.id>3960)==b){x+=a.position.x;y+=a.position.y;z+=a.position.z;++n;}std::printf("stroke=%.2f bay=%u mean=(%.3f %.3f %.3f) count=%u\n",stroke,b,x/n,y/n,z/n,n);}
+        std::printf("mode=%d result=%d bays=%u/%u fuses=%u seams=%u broken=%u stock=%u ramPeak=%.3f cargoPeak=%.3f bad=%u dwell=%u\n",mode,int(f.result),f.lower[0],f.lower[1],f.latchBroken,f.targetBroken,f.broken,f.originalFound,f.peakRamSpeed,f.peakCargoSpeed,v.game->stats().badParticles,f.settleTicks);
+        check(f.originalFound==550&&v.game->stats().badParticles==0,"all finite original stock survives");
+        if(mode==1&&stroke<.99f||mode==2&&stroke>=.99f)check(f.lower[0]==275,"near powered bay physically receives all stock");
+        if(mode==2&&stroke<.99f)check(f.lower[0]>0&&f.lower[0]<275,"matched disconnected draw still moves near stock but spills some");
+        if(mode==1&&stroke<.99f)check(f.result==Result::Seated&&f.lower[1]==275&&f.targetBroken==808&&f.latchBroken==336&&f.broken==1144&&f.settleTicks==tensile::requiredSettledTicks,"both powered bays complete; no collateral fracture");
+        else if(mode==1)check(f.result==Result::Missed&&f.inside<550&&f.targetBroken==808,"overdraw can breach both curtains but spill original stock");
+        else check(f.result==Result::Missed&&f.lower[1]==0&&f.targetBroken==404&&f.broken==f.targetBroken+f.latchBroken,"disconnected far bank remains empty; only powered seam fractures");
+        check(v.capture(out/(mode==1?(stroke<.99f?L"02-twin-complete.bmp":L"04-overdraw-result.bmp"):(stroke<.99f?L"06-isolated-result.bmp":L"08-isolated-full-result.bmp")),1120,780),"dual result native capture");
+        v.key('R',true);const auto& reset=v.game->particles();
+        bool exact=reset.size()==initial.size();for(size_t i=0;i<reset.size()&&exact;i++)exact=reset[i].id==initial[i].id&&reset[i].position.x==initial[i].position.x&&reset[i].position.y==initial[i].position.y&&reset[i].position.z==initial[i].position.z;
+        check(exact&&v.game->frame().broken==0,"reset restores exact dual topology");
+    };
+    v.selectTab(4);v.key('M',true);run(1,.85f);run(1,1.f);v.key('M',true);run(2,.85f);run(2,1.f);
+    v.key('M',true);check(v.game->recipe().reboundMode==0&&v.game->scene().pos.size()==3960,"original Rebound still selectable via M");
     return ok?0:1;
 }
 int cascadeWitness(View& v,const std::filesystem::path& out){
@@ -1402,6 +1442,51 @@ int materialWorkshopWitness(View& v,const std::filesystem::path& out){
     v.key('R',true);check(!v.game->frame().broken&&v.game->scene().pos.size()==total,"native reset restores finite original stock and links");
     return ok?0:1;
 }
+int placementWorkshopWitness(View& v,const std::filesystem::path& out){
+    std::filesystem::create_directories(out);bool ok=true;
+    auto check=[&](bool yes,const char* why){ok&=yes;std::printf("%s %s\n",yes?"PASS":"FAIL",why);std::fflush(stdout);};
+    const int w=704,h=491;auto l=workshopLayout(w,h);
+    auto click=[&](RECT r){return v.clickUi((r.left+r.right)/2,(r.top+r.bottom)/2,w,h);};
+    if(!click(workshopButton(w))||!v.workshop||!v.loadWorkshopFrom(L"examples/tensile/liftworks-contained-b.tensile"))return 1;
+    auto run=[&](const char* label,const wchar_t* file){
+        auto q=v.game->recipe();auto bc=tensile::liftRelayCount(q);auto ac=tensile::liftPlatenCount(q);
+        check(v.game->frame().relayLow==0&&v.game->frame().interlockLow==0,"held B initially outside receiver");
+        v.key('K',true);int arrival=-1;float maxFall=0;uint32_t peakAwake=0;double gpu=0;int gpuSamples=0;
+        auto start=std::chrono::steady_clock::now();
+        for(int t=0;t<260;t++){
+            v.step();const auto& f=v.game->frame();auto stats=v.game->stats();
+            if(arrival<0&&f.relayLow)arrival=t;
+            if(!f.relayLow)maxFall=std::max(maxFall,f.relaySpeed);
+            peakAwake=std::max(peakAwake,stats.awake);
+            if(stats.gpuMs>0){gpu+=stats.gpuMs;++gpuSamples;}
+        }
+        double ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()/260;
+        auto f=v.game->frame();auto scene=v.game->scene();
+        std::printf("%s offset=%.2f shelfY=%.2f particles=%zu links=%zu B=%u/%u original=%u arrival=%d peak_preentry_speed=%.3f peak_awake=%u stepwall_ms=%.3f lagged_gpu_ms=%.3f gpu_samples=%d bad=%u\n",
+            label,q.liftRelay.offsetX,q.liftRelay.shelfY,scene.pos.size(),scene.links.size(),f.relayLow,bc,f.relayFound,arrival,maxFall,peakAwake,ms,gpuSamples?gpu/gpuSamples:0.,gpuSamples,v.game->stats().badParticles);
+        check(f.relayFound==bc&&f.relayLow==bc&&f.interlockFound==ac&&!f.interlockLow&&!f.interlockTripped&&!f.broken&&!v.game->stats().badParticles&&arrival>=0,"native B physically delivers original stock while A held");
+        check(v.capture(out/file),"native final render");return arrival;
+    };
+    auto legacy=v.workshop->encoded();const auto initial=v.workshop->preview().grips[2].center;
+    check(click(l.apply),"apply legacy placement");
+    auto low=run("legacy",L"01-legacy.bmp");
+    check(click(workshopButton(w)),"reopen workshop");
+    for(int i=0;i<6;i++)click(l.plus[int(LiftField::RelayOffset)]);
+    for(int i=0;i<5;i++)click(l.plus[int(LiftField::RelayShelfY)]);
+    const auto moved=v.workshop->encoded();const auto& preview=v.workshop->preview();
+    const auto goal=preview.grips[2].center;const auto count=preview.pos.size(),links=preview.links.size();
+    check(moved!=legacy&&std::abs(goal.x-initial.x-1.2f)<1e-5f&&std::abs(goal.y-initial.y-.5f)<1e-5f,"actual UI stages displaced raised native shelf");
+    check(v.capture(out/L"02-placement-compact.bmp",w,h),"compact placement controls");
+    const auto saved=out/L"raised-placement.tensile";
+    check(v.saveWorkshopTo(saved)&&v.loadWorkshopFrom(saved)&&v.workshop->encoded()==moved,"save and ordinary reopen preserve placement");
+    check(click(inspectorButton(w))&&v.capture(out/L"03-raised-inspector.bmp",1120,780),"native front/plan inspect raised placement");
+    v.key(VK_ESCAPE,true);
+    check(click(l.apply)&&v.game->scene().pos.size()==count&&v.game->scene().links.size()==links&&v.game->scene().grips[2].center.x==goal.x,"launch exact edited native construction");
+    auto high=run("raised relocated",L"04-raised.bmp");
+    check(high>low,"greater native drop height delays first receiver entry");
+    v.key('R',true);check(v.game->scene().grips[2].center.y==goal.y&&!v.game->frame().relayLow,"reset restores authored placement");
+    return ok?0:1;
+}
 int inspectorWorkshopWitness(View& v,const std::filesystem::path& out){
     std::filesystem::create_directories(out);bool ok=true;
     auto check=[&](bool yes,const char* why){ok&=yes;std::printf("%s %s\n",yes?"PASS":"FAIL",why);std::fflush(stdout);};
@@ -1496,6 +1581,7 @@ int reverseWorkshopWitness(View& v,const std::filesystem::path& out){
 }
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     int argc=0; LPWSTR* argv=CommandLineToArgvW(GetCommandLineW(),&argc);
+    bool placementTesting=argc==3&&std::wstring(argv[1])==L"--placement-workshop-witness";
     bool inspectorTesting=argc==3&&std::wstring(argv[1])==L"--inspector-workshop-witness";
     bool historyTesting=argc==3&&std::wstring(argv[1])==L"--history-workshop-witness";
     bool materialTesting=argc==3&&std::wstring(argv[1])==L"--material-workshop-witness";
@@ -1510,16 +1596,18 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     bool testing=argc==3&&std::wstring(argv[1])==L"--witness";
     bool counterweightTesting=argc==3&&std::wstring(argv[1])==L"--counterweight-witness";
     bool cascadeTesting=argc==3&&std::wstring(argv[1])==L"--cascade-witness";
+    bool twinReboundTesting=argc==3&&std::wstring(argv[1])==L"--twin-rebound-witness";
     bool reboundTesting=argc==3&&std::wstring(argv[1])==L"--rebound-witness";
     bool recipeTesting=argc==4&&std::wstring(argv[1])==L"--recipe-witness";
     bool recipeLaunch=argc==3&&std::wstring(argv[1])==L"--recipe";
-    std::filesystem::path out=(inspectorTesting||historyTesting||materialTesting||chuteTesting||geometryTesting||reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||reboundTesting||cascadeTesting||counterweightTesting)?std::filesystem::path(argv[2]):recipeTesting?std::filesystem::path(argv[3]):std::filesystem::path();
+    std::filesystem::path out=(twinReboundTesting||placementTesting||inspectorTesting||historyTesting||materialTesting||chuteTesting||geometryTesting||reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||reboundTesting||cascadeTesting||counterweightTesting)?std::filesystem::path(argv[2]):recipeTesting?std::filesystem::path(argv[3]):std::filesystem::path();
     std::filesystem::path rec=(recipeTesting||recipeLaunch)?std::filesystem::path(argv[2]):std::filesystem::path();
     LocalFree(argv);
-    if(inspectorTesting||historyTesting||materialTesting||chuteTesting||geometryTesting||reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||recipeTesting||reboundTesting||cascadeTesting||counterweightTesting) setFatalQuiet(true);
+    if(twinReboundTesting||placementTesting||inspectorTesting||historyTesting||materialTesting||chuteTesting||geometryTesting||reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||recipeTesting||reboundTesting||cascadeTesting||counterweightTesting) setFatalQuiet(true);
     View v;
     if(recipeTesting||recipeLaunch)v.authored=tensile::loadRecipe(rec);
     v.selectTab(craneTesting?7:counterweightTesting?6:cascadeTesting?5:reboundTesting?4:recipeTesting||recipeLaunch?3:0);
+    if(placementTesting) return placementWorkshopWitness(v,out);
     if(inspectorTesting) return inspectorWorkshopWitness(v,out);
     if(historyTesting) return historyWorkshopWitness(v,out);
     if(materialTesting) return materialWorkshopWitness(v,out);
@@ -1533,6 +1621,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     if(craneTesting) return craneWitness(v,out);
     if(counterweightTesting) return counterweightWitness(v,out);
     if(cascadeTesting) return cascadeWitness(v,out);
+    if(twinReboundTesting) return twinReboundWitness(v,out);
     if(reboundTesting) return reboundWitness(v,out);
     if(recipeTesting) return recipeWitness(v,out);
     if(testing) return witness(v,out);
@@ -1544,4 +1633,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     if(!hwnd) return 2;ShowWindow(hwnd,show);SetTimer(hwnd,1,12,nullptr);
     MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
     return int(msg.wParam);
-} catch(const std::exception& e) {if(wcsstr(GetCommandLineW(),L"--inspector-workshop-witness")||wcsstr(GetCommandLineW(),L"--history-workshop-witness")||wcsstr(GetCommandLineW(),L"--material-workshop-witness")||wcsstr(GetCommandLineW(),L"--chute-workshop-witness")||wcsstr(GetCommandLineW(),L"--geometry-workshop-witness")||wcsstr(GetCommandLineW(),L"--reverse-workshop-witness")||wcsstr(GetCommandLineW(),L"--freeform-workshop-witness")||wcsstr(GetCommandLineW(),L"--linked-relay-workshop-witness")||wcsstr(GetCommandLineW(),L"--workshop-witness")||wcsstr(GetCommandLineW(),L"--relay-witness")||wcsstr(GetCommandLineW(),L"--crane-witness")||wcsstr(GetCommandLineW(),L"--witness")||wcsstr(GetCommandLineW(),L"--recipe-witness")||wcsstr(GetCommandLineW(),L"--rebound-witness")||wcsstr(GetCommandLineW(),L"--cascade-witness")||wcsstr(GetCommandLineW(),L"--counterweight-witness"))std::fprintf(stderr,"%s\n",e.what());else MessageBoxA(nullptr,e.what(),"TENSILE startup error",MB_OK|MB_ICONERROR);return 3;}
+} catch(const std::exception& e) {if(wcsstr(GetCommandLineW(),L"--twin-rebound-witness")||wcsstr(GetCommandLineW(),L"--placement-workshop-witness")||wcsstr(GetCommandLineW(),L"--inspector-workshop-witness")||wcsstr(GetCommandLineW(),L"--history-workshop-witness")||wcsstr(GetCommandLineW(),L"--material-workshop-witness")||wcsstr(GetCommandLineW(),L"--chute-workshop-witness")||wcsstr(GetCommandLineW(),L"--geometry-workshop-witness")||wcsstr(GetCommandLineW(),L"--reverse-workshop-witness")||wcsstr(GetCommandLineW(),L"--freeform-workshop-witness")||wcsstr(GetCommandLineW(),L"--linked-relay-workshop-witness")||wcsstr(GetCommandLineW(),L"--workshop-witness")||wcsstr(GetCommandLineW(),L"--relay-witness")||wcsstr(GetCommandLineW(),L"--crane-witness")||wcsstr(GetCommandLineW(),L"--witness")||wcsstr(GetCommandLineW(),L"--recipe-witness")||wcsstr(GetCommandLineW(),L"--rebound-witness")||wcsstr(GetCommandLineW(),L"--cascade-witness")||wcsstr(GetCommandLineW(),L"--counterweight-witness"))std::fprintf(stderr,"%s\n",e.what());else MessageBoxA(nullptr,e.what(),"TENSILE startup error",MB_OK|MB_ICONERROR);return 3;}

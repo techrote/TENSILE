@@ -25,6 +25,7 @@ struct LiftConstructionRecipe {
     int floorLayers=1; // support stock below the authored top floor plane
 };
 // Optional second physical drop module; mode 0 absent, 1 rest-linked, 2 isolated, 3 arrival-linked, 4 unscored forward playground, 5 unscored reverse playground.
+inline constexpr float liftRelayOffset=3.1f; // legacy B placement
 struct LiftRelayRecipe {
     int mode=0, width=17, height=10;
     uint32_t dwellTicks=25;
@@ -33,8 +34,8 @@ struct LiftRelayRecipe {
     float floorY=.50f;
     int stockProfile=0; // 0 legacy rigid, 1 compliant heavy, 2 brittle
     bool chute=false; // optional floor-to-shelf guides; never moves original stock
+    float offsetX=liftRelayOffset, shelfY=2.10f; // independent B placement, in metres
 };
-inline constexpr float liftRelayOffset=3.1f;
 struct RigRecipe {
     std::string name="Sling Press";
     Chamber kind=Chamber::Sling;
@@ -56,6 +57,7 @@ struct RigRecipe {
     float ribTravel=.73f;
     // Built-in Cascade Loadworks comparison: weak, reinforced, no safety net, two-stage relay, relay control.
     int cascadeMode=0;
+    int reboundMode=0; // 0 legacy, 1 dual coupled draw, 2 disconnected far spring bank
     bool lightCounterweight=false, interlock=false;
     LiftSensorRecipe liftSensor{};
     LiftConstructionRecipe liftConstruction{};
@@ -69,6 +71,7 @@ struct RigRecipe {
 RigRecipe builtInRecipe(Chamber kind);
 RigRecipe workshopRecipe();
 RigRecipe cascadeRecipe(int mode=0);
+RigRecipe reboundRecipe(int mode=0);
 RigRecipe counterweightRecipe(bool light=false,bool interlock=false);
 RigRecipe loadRecipe(const std::filesystem::path& file);
 std::string encodeLiftworksRecipe(const RigRecipe& recipe);
