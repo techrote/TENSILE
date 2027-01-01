@@ -39,6 +39,7 @@ void validateLiftworks(const RigRecipe& q){
     const auto& relay=q.liftRelay;
     require(relay.mode>=0&&relay.mode<=5&&relay.width>=5&&relay.width<=17&&relay.height>=2&&relay.height<=12&&relay.dwellTicks>=1&&relay.dwellTicks<=120,"Invalid relay construction or link");
     require(relay.depth>=5&&relay.depth<=21&&relay.guardMask>=0&&relay.guardMask<=3&&relay.floorLayers>=1&&relay.floorLayers<=4&&std::isfinite(relay.floorY)&&relay.floorY>=.20f&&relay.floorY<=1.15f,"Invalid relay receiver geometry");
+    require(relay.stockProfile>=0&&relay.stockProfile<=2,"Invalid B stock material profile");
     require(!q.name.empty()&&q.name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_ .")==std::string::npos,"Invalid Liftworks name");
 }
 void validate(const RigRecipe& q){
@@ -181,6 +182,8 @@ Scene buildCounterweight(bool light,bool interlock,const LiftConstructionRecipe&
     if(relay.mode){
       const float dx=liftRelayOffset;
       mat(7,1.2f,1e10f,.08f);
+      if(relay.stockProfile==1)mat(7,2.4f,6e4f,.18f);
+      if(relay.stockProfile==2){mat(7,1.2f,6e4f,.08f);s.mat[7].linkBreak=.10f;}
       block(relay.width,relay.height,relay.depth,dx+2.91f+(15-relay.width)*.5f*p,2.144f,-10*p+(21-relay.depth)*.5f*p,7,5);
       for(int z=-11;z<=11;z++)for(int x=0;x<19;x++){
         add(dx+2.82f+x*p,2.10f,z*p,6,heldBy(2));
@@ -316,6 +319,7 @@ RigRecipe loadRecipe(const std::filesystem::path& file){
             else if(key=="floor_layers")ok=bool(row>>q.liftConstruction.floorLayers);
             else if(key=="relay"){auto& r=q.liftRelay;ok=bool(row>>r.mode>>r.width>>r.height>>r.dwellTicks);}
             else if(key=="relay_geometry"){auto& r=q.liftRelay;ok=bool(row>>r.depth>>r.floorY>>r.guardMask>>r.floorLayers);}
+            else if(key=="relay_stock")ok=bool(row>>q.liftRelay.stockProfile);
             else if(key=="relay_chute"){int active=0;ok=bool(row>>active)&&(active==0||active==1);q.liftRelay.chute=active==1;}
             else fail("unsupported Liftworks field");
         }
@@ -358,6 +362,7 @@ std::string encodeLiftworksRecipe(const RigRecipe& q){
     const auto& r=q.liftRelay;
     if(r.mode||r.width!=17||r.height!=10||r.dwellTicks!=25)out<<"relay "<<r.mode<<' '<<r.width<<' '<<r.height<<' '<<r.dwellTicks<<'\n';
     if(r.depth!=21||r.floorY!=.50f||r.guardMask!=3||r.floorLayers!=3)out<<"relay_geometry "<<r.depth<<' '<<r.floorY<<' '<<r.guardMask<<' '<<r.floorLayers<<'\n';
+    if(r.stockProfile)out<<"relay_stock "<<r.stockProfile<<'\n';
     if(r.chute)out<<"relay_chute 1\n";
     return out.str();
 }

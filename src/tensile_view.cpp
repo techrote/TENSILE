@@ -326,10 +326,10 @@ struct View {
         label({l.preview.left+7,l.preview.top+2,l.preview.right-5,l.preview.top+23},L"Centre slice: teal lever | amber payload | terracotta ballast / platen | green shelf",muted);
         const auto& a=q.liftSensor;const auto& c=q.liftConstruction;
         auto d=[](float v){std::wostringstream out;out<<std::fixed<<std::setprecision(2)<<v;return out.str();};
-        const std::array<const wchar_t*,int(LiftField::Count)> names={L"Ballast",L"Min payload Y (m)",L"Centre payload Y (m)",L"Max ballast Y (m)",L"Max speed (m/s)",L"Dwell (ticks)",L"Shelf travel (m)",L"Shelf duration (ticks)",L"Platen width",L"Platen height",L"Platen depth",L"Catch floor (m)",L"Guard rows",L"Side guards",L"Upper retainer",L"Floor layers",L"Relay wiring",L"B width",L"B height",L"Relay dwell (ticks)",L"B depth",L"B catch floor (m)",L"B side guards",L"B floor layers",L"B tall chute"};
+        const std::array<const wchar_t*,int(LiftField::Count)> names={L"Ballast",L"Min payload Y (m)",L"Centre payload Y (m)",L"Max ballast Y (m)",L"Max speed (m/s)",L"Dwell (ticks)",L"Shelf travel (m)",L"Shelf duration (ticks)",L"Platen width",L"Platen height",L"Platen depth",L"Catch floor (m)",L"Guard rows",L"Side guards",L"Upper retainer",L"Floor layers",L"Relay wiring",L"B width",L"B height",L"Relay dwell (ticks)",L"B depth",L"B catch floor (m)",L"B side guards",L"B floor layers",L"B tall chute",L"B stock material"};
         const wchar_t* guards[]={L"None",L"Left",L"Right",L"Both"};
         const wchar_t* relayModes[]={L"Absent",L"Linked",L"Isolated",L"Arrival",L"Freeform",L"Reverse (B->A)"};
-        const std::array<std::wstring,int(LiftField::Count)> values={q.lightCounterweight?L"Light":L"Dense",d(a.payloadMinY),d(a.payloadCenterY),d(a.ballastMaxY),d(a.maxSpeed),std::to_wstring(a.dwellTicks),d(a.shelfDistance),std::to_wstring(a.shelfTicks),std::to_wstring(c.platenShape[0]),std::to_wstring(c.platenShape[1]),std::to_wstring(c.platenShape[2]),d(c.floorY),std::to_wstring(c.guardRows),guards[c.guardMask],c.retainer?L"On":L"Off",std::to_wstring(c.floorLayers),relayModes[q.liftRelay.mode],std::to_wstring(q.liftRelay.width),std::to_wstring(q.liftRelay.height),std::to_wstring(q.liftRelay.dwellTicks),std::to_wstring(q.liftRelay.depth),d(q.liftRelay.floorY),guards[q.liftRelay.guardMask],std::to_wstring(q.liftRelay.floorLayers),q.liftRelay.chute?L"On":L"Off"};
+        const std::array<std::wstring,int(LiftField::Count)> values={q.lightCounterweight?L"Light":L"Dense",d(a.payloadMinY),d(a.payloadCenterY),d(a.ballastMaxY),d(a.maxSpeed),std::to_wstring(a.dwellTicks),d(a.shelfDistance),std::to_wstring(a.shelfTicks),std::to_wstring(c.platenShape[0]),std::to_wstring(c.platenShape[1]),std::to_wstring(c.platenShape[2]),d(c.floorY),std::to_wstring(c.guardRows),guards[c.guardMask],c.retainer?L"On":L"Off",std::to_wstring(c.floorLayers),relayModes[q.liftRelay.mode],std::to_wstring(q.liftRelay.width),std::to_wstring(q.liftRelay.height),std::to_wstring(q.liftRelay.dwellTicks),std::to_wstring(q.liftRelay.depth),d(q.liftRelay.floorY),guards[q.liftRelay.guardMask],std::to_wstring(q.liftRelay.floorLayers),q.liftRelay.chute?L"On":L"Off",q.liftRelay.stockProfile==0?L"Rigid":q.liftRelay.stockProfile==1?L"Heavy soft":L"Brittle"};
         for(int i=0;i<int(LiftField::Count);i++){
             auto r=l.rows[i];solid(r,RGB(29,40,46));label({r.left+4,r.top,r.right-4,r.bottom-20},names[i],muted);
             label({r.left+32,r.bottom-20,r.right-32,r.bottom-2},values[i],pale,DT_CENTER|DT_VCENTER);
@@ -628,7 +628,7 @@ struct View {
         solid({left,dwellY,left+dwellW,dwellY+7},RGB(49,63,70));
         const int filled=int(dwellW*std::min(f.settleTicks,tensile::requiredSettledTicks)/tensile::requiredSettledTicks);
         solid({left,dwellY,left+filled,dwellY+7},teal);
-        label(left+dwellW+12,dwellY-6,tensile::liftFreeform(recipe)?L"UNSCORED / manual reset":L"REST DWELL "+std::to_wstring(f.settleTicks)+L"/"+std::to_wstring(tensile::requiredSettledTicks)+(canDraw()?L"  (not started)":L""),muted);
+        label(left+dwellW+12,dwellY-6,tensile::liftFreeform(recipe)?L"UNSCORED / manual reset | B "+std::wstring(recipe.liftRelay.stockProfile==0?L"rigid":recipe.liftRelay.stockProfile==1?L"heavy soft":L"brittle")+L" | broken links "+std::to_wstring(f.broken):L"REST DWELL "+std::to_wstring(f.settleTicks)+L"/"+std::to_wstring(tensile::requiredSettledTicks)+(canDraw()?L"  (not started)":L""),muted);
         button(l.buttons[0],primaryLabel(),primaryEnabled(),primaryEnabled());
         button(l.buttons[1],paused?L"RESUME":L"PAUSE");
         button(l.buttons[2],L"VIEW (C)");
@@ -1276,6 +1276,35 @@ int chuteWorkshopWitness(View& v,const std::filesystem::path& out){
     check(enclosed>shortResult&&enclosed>open,"containment preserves more actual original stock than both short and open controls");
     std::printf("matched contained/short/open=%u/%u/%u\n",enclosed,shortResult,open);return ok?0:1;
 }
+int materialWorkshopWitness(View& v,const std::filesystem::path& out){
+    std::filesystem::create_directories(out);bool ok=true;
+    auto check=[&](bool yes,const char* why){ok&=yes;std::printf("%s %s\n",yes?"PASS":"FAIL",why);std::fflush(stdout);};
+    const int w=704,h=491;auto layout=workshopLayout(w,h);
+    auto click=[&](RECT r){return v.clickUi((r.left+r.right)/2,(r.top+r.bottom)/2,w,h);};
+    if(!click(workshopButton(w))||!v.workshop||!v.loadWorkshopFrom(L"examples/tensile/liftworks-material-b.tensile"))return 1;
+    const auto total=v.workshop->preview().pos.size(),links=v.workshop->preview().links.size();
+    check(v.workshop->recipe().liftRelay.stockProfile==0&&v.workshop->recipe().liftRelay.mode==4,"open rigid B material playground");
+    auto run=[&](const char* label,const wchar_t* image,bool expectFracture){
+        check(click(layout.apply)&&v.game->scene().pos.size()==total&&v.game->scene().links.size()==links,"native apply preserves total stock and link topology");
+        const auto bc=tensile::liftRelayCount(v.game->recipe());
+        v.key('K',true);
+        uint32_t peakBroken=0;int firstLow=-1,firstBreak=-1;
+        for(int t=0;t<260;t++){v.step();auto f=v.game->frame();peakBroken=std::max(peakBroken,f.broken);if(firstLow<0&&f.relayLow)firstLow=t;if(firstBreak<0&&f.broken)firstBreak=t;}
+        auto f=v.game->frame();
+        std::printf("%s B=%u/%u original=%u centroid=%.4f contact t=%d fracture t=%d links broken=%u bad=%u\n",label,f.relayLow,bc,f.relayFound,f.relayCenterY,firstLow,firstBreak,peakBroken,v.game->stats().badParticles);
+        check(f.relayFound==bc&&f.relayLow==bc&&firstLow>=0&&!v.game->stats().badParticles&&!f.interlockLow,"all finite B stock physically reaches receiver; A stays held");
+        check(expectFracture?(firstBreak>firstLow&&peakBroken>0):(firstBreak<0&&peakBroken==0),"matched fracture starts after receiver entry only in brittle run");
+        check(v.capture(out/image),"native impact capture");
+        return peakBroken;
+    };
+    auto rigid=run("rigid",L"01-rigid.bmp",false);
+    check(click(workshopButton(w))&&click(layout.plus[int(LiftField::RelayStock)])&&click(layout.plus[int(LiftField::RelayStock)])&&v.workshop->recipe().liftRelay.stockProfile==2,"actual UI author brittle stock");
+    check(v.capture(out/L"02-preview.bmp",w,h),"compact material control visible");
+    auto brittle=run("brittle",L"03-brittle.bmp",true);
+    check(rigid==0&&brittle>0,"brittle stock fractures under real contact, rigid matched stock does not");
+    v.key('R',true);check(!v.game->frame().broken&&v.game->scene().pos.size()==total,"native reset restores finite original stock and links");
+    return ok?0:1;
+}
 int reverseWorkshopWitness(View& v,const std::filesystem::path& out){
     std::filesystem::create_directories(out);bool ok=true;
     auto check=[&](bool yes,const char* why){ok&=yes;std::printf("%s %s\n",yes?"PASS":"FAIL",why);std::fflush(stdout);};
@@ -1309,6 +1338,7 @@ int reverseWorkshopWitness(View& v,const std::filesystem::path& out){
 }
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     int argc=0; LPWSTR* argv=CommandLineToArgvW(GetCommandLineW(),&argc);
+    bool materialTesting=argc==3&&std::wstring(argv[1])==L"--material-workshop-witness";
     bool chuteTesting=argc==3&&std::wstring(argv[1])==L"--chute-workshop-witness";
     bool geometryTesting=argc==3&&std::wstring(argv[1])==L"--geometry-workshop-witness";
     bool reverseTesting=argc==3&&std::wstring(argv[1])==L"--reverse-workshop-witness";
@@ -1323,13 +1353,14 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     bool reboundTesting=argc==3&&std::wstring(argv[1])==L"--rebound-witness";
     bool recipeTesting=argc==4&&std::wstring(argv[1])==L"--recipe-witness";
     bool recipeLaunch=argc==3&&std::wstring(argv[1])==L"--recipe";
-    std::filesystem::path out=(chuteTesting||geometryTesting||reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||reboundTesting||cascadeTesting||counterweightTesting)?std::filesystem::path(argv[2]):recipeTesting?std::filesystem::path(argv[3]):std::filesystem::path();
+    std::filesystem::path out=(materialTesting||chuteTesting||geometryTesting||reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||reboundTesting||cascadeTesting||counterweightTesting)?std::filesystem::path(argv[2]):recipeTesting?std::filesystem::path(argv[3]):std::filesystem::path();
     std::filesystem::path rec=(recipeTesting||recipeLaunch)?std::filesystem::path(argv[2]):std::filesystem::path();
     LocalFree(argv);
-    if(chuteTesting||geometryTesting||reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||recipeTesting||reboundTesting||cascadeTesting||counterweightTesting) setFatalQuiet(true);
+    if(materialTesting||chuteTesting||geometryTesting||reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||recipeTesting||reboundTesting||cascadeTesting||counterweightTesting) setFatalQuiet(true);
     View v;
     if(recipeTesting||recipeLaunch)v.authored=tensile::loadRecipe(rec);
     v.selectTab(craneTesting?7:counterweightTesting?6:cascadeTesting?5:reboundTesting?4:recipeTesting||recipeLaunch?3:0);
+    if(materialTesting) return materialWorkshopWitness(v,out);
     if(chuteTesting) return chuteWorkshopWitness(v,out);
     if(geometryTesting) return geometryWorkshopWitness(v,out);
     if(reverseTesting) return reverseWorkshopWitness(v,out);
@@ -1351,4 +1382,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     if(!hwnd) return 2;ShowWindow(hwnd,show);SetTimer(hwnd,1,12,nullptr);
     MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
     return int(msg.wParam);
-} catch(const std::exception& e) {if(wcsstr(GetCommandLineW(),L"--chute-workshop-witness")||wcsstr(GetCommandLineW(),L"--geometry-workshop-witness")||wcsstr(GetCommandLineW(),L"--reverse-workshop-witness")||wcsstr(GetCommandLineW(),L"--freeform-workshop-witness")||wcsstr(GetCommandLineW(),L"--linked-relay-workshop-witness")||wcsstr(GetCommandLineW(),L"--workshop-witness")||wcsstr(GetCommandLineW(),L"--relay-witness")||wcsstr(GetCommandLineW(),L"--crane-witness")||wcsstr(GetCommandLineW(),L"--witness")||wcsstr(GetCommandLineW(),L"--recipe-witness")||wcsstr(GetCommandLineW(),L"--rebound-witness")||wcsstr(GetCommandLineW(),L"--cascade-witness")||wcsstr(GetCommandLineW(),L"--counterweight-witness"))std::fprintf(stderr,"%s\n",e.what());else MessageBoxA(nullptr,e.what(),"TENSILE startup error",MB_OK|MB_ICONERROR);return 3;}
+} catch(const std::exception& e) {if(wcsstr(GetCommandLineW(),L"--material-workshop-witness")||wcsstr(GetCommandLineW(),L"--chute-workshop-witness")||wcsstr(GetCommandLineW(),L"--geometry-workshop-witness")||wcsstr(GetCommandLineW(),L"--reverse-workshop-witness")||wcsstr(GetCommandLineW(),L"--freeform-workshop-witness")||wcsstr(GetCommandLineW(),L"--linked-relay-workshop-witness")||wcsstr(GetCommandLineW(),L"--workshop-witness")||wcsstr(GetCommandLineW(),L"--relay-witness")||wcsstr(GetCommandLineW(),L"--crane-witness")||wcsstr(GetCommandLineW(),L"--witness")||wcsstr(GetCommandLineW(),L"--recipe-witness")||wcsstr(GetCommandLineW(),L"--rebound-witness")||wcsstr(GetCommandLineW(),L"--cascade-witness")||wcsstr(GetCommandLineW(),L"--counterweight-witness"))std::fprintf(stderr,"%s\n",e.what());else MessageBoxA(nullptr,e.what(),"TENSILE startup error",MB_OK|MB_ICONERROR);return 3;}

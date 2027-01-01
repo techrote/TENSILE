@@ -382,6 +382,25 @@ int main(int argc,char** argv) try {
     require(!opened.liftRelay.chute,"historical asymmetric recipe remains open");
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay_chute 2\n");
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay_chute 1\nrelay_chute 0\n");
+    // Material profiles change actual solver input, never stock geometry, source identity or constraints.
+    auto rigidB=contained;rigidB.liftRelay.mode=4;
+    LiftWorkshop material(rigidB);auto original=material.preview();
+    require(material.adjust(LiftField::RelayStock,1),"edit B heavy soft");
+    auto soft=material.preview();
+    require(soft.mat[7].density==2.4f&&soft.mat[7].linkStiffness==6e4f&&!soft.mat[7].linkBreak,"physical B density and compliance");
+    require(material.adjust(LiftField::RelayStock,1),"edit B brittle");
+    auto brittle=material.preview();
+    require(brittle.mat[7].linkBreak==.10f&&brittle.mat[7].linkStiffness==6e4f,"physical B fracture setting");
+    require(brittle.pos.size()==original.pos.size()&&brittle.links.size()==original.links.size()&&brittle.source==original.source&&brittle.phase==original.phase&&soft.source==original.source,"material edit preserves every stock and link identity");
+    for(int i=0;i<7;++i)require(brittle.mat[i].density==original.mat[i].density&&brittle.mat[i].linkStiffness==original.mat[i].linkStiffness&&brittle.mat[i].linkBreak==original.mat[i].linkBreak,"only B material changes");
+    auto brittleEncoded=material.encoded();
+    {std::ofstream out(file);out<<brittleEncoded;}
+    auto reopenedMaterial=loadRecipe(file);std::filesystem::remove(file);
+    require(reopenedMaterial.liftRelay.stockProfile==2&&encodeLiftworksRecipe(reopenedMaterial)==brittleEncoded,"material profile survives exact save/reopen");
+    require(!material.adjust(LiftField::RelayStock,1)&&material.adjust(LiftField::RelayStock,-1)&&material.adjust(LiftField::RelayStock,-1)&&material.encoded()==encodeLiftworksRecipe(rigidB),"bounded material edits revert canonical legacy recipe");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay_stock 3\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay_stock 1\nrelay_stock 2\n");
+    std::cout<<"B stock material edit: independent native density, compliance, break threshold, same finite stock and link count.\n";
     std::cout<<"Contained B: "<<enclosed.pos.size()<<" grains versus "<<shortScene.pos.size()<<" without tall chute; "<<pinCount<<" high guide pins.\n";
     std::cout<<"Independent B authored geometry: "<<openedScene.pos.size()<<" grains / "<<openedScene.links.size()<<" links; asymmetric stock, guard, backing, floor-relative receiver and strict roundtrip passed.\n";
     std::cout<<"Reverse freeform: native scene identity, armed B-arrival -> A, missing census/fracture/dwell negatives and save roundtrip passed.\n";
