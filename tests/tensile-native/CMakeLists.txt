@@ -87,5 +87,8 @@ set_tests_properties(native-liftworks-inspector-workshop PROPERTIES LABELS GPU W
 add_test(NAME native-liftworks-placement-workshop COMMAND tensile-play --placement-workshop-witness "${CMAKE_CURRENT_BINARY_DIR}/placement-workshop-witness")
 set_tests_properties(native-liftworks-placement-workshop PROPERTIES LABELS GPU WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
+add_test(NAME native-twin-rebound COMMAND tensile-play --twin-rebound-witness "${CMAKE_CURRENT_BINARY_DIR}/twin-rebound-witness")
+set_tests_properties(native-twin-rebound PROPERTIES LABELS GPU)
+
 add_test(NAME native-split-rebound COMMAND tensile-play --split-rebound-witness "${CMAKE_CURRENT_BINARY_DIR}/split-rebound-witness")
 set_tests_properties(native-split-rebound PROPERTIES LABELS GPU)

@@ -206,6 +206,57 @@ int main(int argc,char** argv) try {
     require(std::abs(witness.interlockTravel-1)<1e-5f,"authored actuator duration");
     witness={};require(!witness.interlockTripped&&witness.interlockSensorTicks==0&&advanceShelfTravel(delayed.liftSensor,witness)==0,"fresh frame resets linkage");
     const auto bad=std::filesystem::current_path()/"invalid-tensile-host-recipe.tensile";
+    // G6: use an ordinary saved recipe, and prove that construction edits
+    // change exactly the chosen real spring links and bay locations, not stock.
+    const auto layout=loadRecipe(std::filesystem::path(argv[1]).parent_path()/"rebound-layout.tensile");
+    require(layout.kind==Chamber::Rebound&&layout.reboundMode==3&&layout.name=="Rebound Workshop - Spaced Banks","authored Rebound layout");
+    sceneContract(layout,550,1008);
+    const auto movedTwin=buildRigScene(layout);
+    require(movedTwin.pos.size()==7920&&movedTwin.links.size()==49366&&movedTwin.grips.size()==2&&movedTwin.phase==independent.phase&&movedTwin.source==independent.source&&movedTwin.groupStart==independent.groupStart,"moved banks retain full stock, groups and grip assignments");
+    require(movedTwin.boxMin.z==layout.boxMin.z&&movedTwin.boxMax.z==layout.boxMax.z&&movedTwin.grips[0].center.z==-1.50f&&movedTwin.grips[1].center.z==1.65f,"moved world and native grip centers");
+    for(size_t i=0;i<independent.pos.size();++i){
+        const auto a=independent.pos[i], b=movedTwin.pos[i];
+        const auto bank=i<half?0u:1u;
+        require(a.x==b.x&&a.y==b.y&&a.w==b.w&&std::abs(b.z-(a.z-reboundBayCenter(reboundRecipe(3),bank)+reboundBayCenter(layout,bank)))<1e-5f,"only complete native bank translates");
+    }
+    for(size_t i=0;i<independent.links.size();++i){
+        const auto a=independent.links[i],b=movedTwin.links[i];
+        require(a.a==b.a&&a.b==b.b&&a.material==b.material&&a.rest==b.rest,"moved bank exact link and rest length");
+    }
+    for(unsigned bank=0;bank<2;++bank){
+        const float cz=reboundBayCenter(layout,bank),other=reboundBayCenter(layout,1-bank);
+        require(reboundStockInReceiver(layout,bank,{.75f,.20f,cz})&&reboundStockInReceiver(layout,bank,{.75f,.20f,cz-.74f})&&!reboundStockInReceiver(layout,bank,{.75f,.20f,cz-.76f})&&!reboundStockInReceiver(layout,bank,{.75f,.20f,other}),"receiver follows bank center; wrong bank and outside edge refused");
+    }
+    auto masked=layout;masked.name="Rebound alternating columns";masked.reboundLayout.springMasks={21,42};
+    const auto maskScene=buildRigScene(masked);sceneContract(masked,550,1008);
+    require(maskScene.pos.size()==movedTwin.pos.size()&&maskScene.source==movedTwin.source&&maskScene.phase==movedTwin.phase&&maskScene.links.size()==movedTwin.links.size()-48,"exactly 48 spring links removed; all stock and grips retained");
+    for(size_t i=0;i<maskScene.pos.size();++i){auto a=maskScene.pos[i],b=movedTwin.pos[i];require(a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w,"mask only edits links");}
+    std::array<std::array<int,6>,2> counts{};
+    size_t nonSprings=0,allNonSprings=0;
+    for(auto l:movedTwin.links)if(l.material!=0)++allNonSprings;
+    for(auto l:maskScene.links){
+        require((l.a<half)==(l.b<half),"no authored cross-bank link");
+        if(l.material!=0){++nonSprings;continue;}
+        const unsigned bank=l.a<half?0:1;
+        const unsigned z=unsigned((l.a-bank*half)/24);
+        require(z<3||(z>=18&&z<=20),"column comes from real ram endpoint");
+        ++counts[bank][z<3?z:z-15];
+    }
+    require(nonSprings==allNonSprings,"no fuse, seam, ram or curtain link removed");
+    for(unsigned bank=0;bank<2;++bank)for(unsigned col=0;col<6;++col)
+        require(counts[bank][col]==((unsigned(masked.reboundLayout.springMasks[bank])&(1u<<col))?8:0),"exact selected column contains eight links");
+    auto emptyBanks=masked;emptyBanks.reboundLayout.springMasks={0,0};
+    const auto noSprings=buildRigScene(emptyBanks);sceneContract(emptyBanks,550,1008);
+    require(noSprings.links.size()+96==movedTwin.links.size()&&noSprings.source==movedTwin.source,"matched zero-spring control retains stock and all other links");
+    const auto encodedRebound=encodeReboundRecipe(masked);
+    {std::ofstream f(bad);f<<encodedRebound;require(bool(f),"write authored Rebound recipe");}
+    const auto reopenedRebound=loadRecipe(bad);std::filesystem::remove(bad);
+    require(encodeReboundRecipe(reopenedRebound)==encodedRebound&&reopenedRebound.reboundLayout.centers==masked.reboundLayout.centers&&reopenedRebound.reboundLayout.springMasks==masked.reboundLayout.springMasks,"exact Rebound recipe roundtrip");
+    for(const auto* field:{"bay_centers -1.0 1.0","bay_centers 1.8 -1.8","bay_centers -3.51 1.65","bay_centers nan 1.65","spring_masks -1 63","spring_masks 64 63","spring_masks 63 63 extra","spring_masks 63 63\nspring_masks 0 0","cargo_shape 5 5 5"})
+        invalidRecipe(bad,std::string("tensile 1\ntemplate rebound\n")+field+"\n");
+    bool rejectedSharedLayout=false;try{auto shared=reboundRecipe(1);shared.reboundLayout.springMasks[0]=31;(void)buildRigScene(shared);}catch(const std::runtime_error&){rejectedSharedLayout=true;}
+    require(rejectedSharedLayout,"cannot silently edit retained shared fixture");
+    std::cout<<"Rebound authorship: 7,920 grains retained; full 49,366, alternating 49,318, disconnected 49,270 real links; exact translated grips/receivers, six column graph, roundtrip and invalid recipes.\n";
     invalidRecipe(bad,"tensile 2\ntemplate sling\n");
     invalidRecipe(bad,"tensile 1\ntemplate unknown\n");
     invalidRecipe(bad,"tensile 1\ntemplate sling\nsubsteps 0\n");

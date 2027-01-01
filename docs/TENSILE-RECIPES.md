@@ -123,3 +123,44 @@ Open Workshop, select INSPECT (I). Two large orthographic panes examine the actu
 #### G3 - independent placement and release height
 
 B offset X moves the whole second module (stock, actual shelf grip and travel, catcher, guides, observation bounds), not just its rendered marker. Offset is measured relative to the A module datum, so the historical value is 3.10 m. The bound 2.50-6.00 m keeps B outside the full authorised A shelf sweep and extends the real scene bounds. B shelf Y moves just the shelf and stock above its fixed catcher, adjusts the upper retainer, and lengthens tall chute walls as needed. This changes actual falling distance and impact energy. Range 1.90-2.65 m, with shelf at least .95 m above the selected B catch floor to avoid initially classifying held stock as received. The editor blocks invalid coupled edits; whole recipe loads validate them too. The optional version-one line is `relay_placement offsetX shelfY`; omitted fields retain 3.10 / 2.10 exactly. Undo, save copy and Apply follow ordinary staged construction. Open `examples/tensile/liftworks-placement-b.tensile` and use manual K unarmed to observe the 4.30 m offset / 2.60 m shelf example. This remains bounded module placement, not arbitrary physics-object construction.
+
+
+## G6 — authored split Rebound layout
+
+Copy `examples/tensile/rebound-layout.tensile`, edit it in a text editor and open it with
+`tensile-play.exe --recipe examples/tensile/rebound-layout.tensile`. It opens in **4 Authored**,
+with the same two individually driven native grips as split Rebound; drag either ring,
+Q/E changes A, A/D changes B, Tab selects the W/S grip, Space releases both, R resets,
+and 5 returns to the independent built-in Rebound comparison. The authored layout is
+retained when you return to tab 4. The existing graphical Workshop remains Liftworks-only.
+
+```text
+tensile 1
+template rebound
+name Rebound Workshop - Spaced Banks
+bay_centers -1.50 1.65
+spring_masks 63 63
+```
+
+The centers are independently placeable in world Z (metres), ordered A then B.
+Each must be within -3.5…3.5 m with at least 2.30 m center separation. World bounds,
+native grip centers, every grain of each bank and its own receiver membership follow
+the authored placement. The default -1.15/1.15 reproduces the retained split fixture.
+
+Each decimal mask is 0–63, with bits 0…5 corresponding to local spring-column Z indices
+0, 1, 2, 18, 19, 20. Each included column contributes eight actual native ram-to-pinned-anchor
+restoring links. 63/63 is fully connected, 21/42 alternates opposite columns,
+and 63/0 keeps B's identical stock, pins, latch and curtain while disconnecting its
+restoring springs. A zero mask intentionally permits a nonwinning experiment.
+No new material or force bus, no motion injection, no new acceptance tolerance.
+Both banks must still physically recover all 275 original stock grains each with
+the existing actual seam/fuse and dwell rules. Undocumented fields, duplicate
+fields, overlaps, reversed centers, invalid or overflowing masks are refused.
+
+CPU construction checks prove 7,920 original grains and 49,366/49,318/49,270 actual links
+for full/alternating/both-disconnected layouts; the independently translated receiver
+rejects wrong-bank and out-of-range stock. Interactive native outcome of the new
+authored placement still needs qualification. The optional diagnostic
+`tensile-witness rebound-layout examples/tensile/rebound-layout.tensile`
+loads the ordinary recipe and runs a matched B-disconnected control, reporting actual
+native results, native stock conservation and reset; it is not yet registered as a passing GPU CTest.

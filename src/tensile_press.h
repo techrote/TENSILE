@@ -36,6 +36,13 @@ struct LiftRelayRecipe {
     bool chute=false; // optional floor-to-shelf guides; never moves original stock
     float offsetX=liftRelayOffset, shelfY=2.10f; // independent B placement, in metres
 };
+// The split Rebound fixture has two independently placeable banks and six
+// actual spring columns per bank (bits 0..5 map to local columns 0,1,2,18,19,20).
+// A disconnected column keeps its anchor stock; it has no restoring link.
+struct ReboundLayoutRecipe {
+    std::array<float,2> centers{-1.15f,1.15f};
+    std::array<int,2> springMasks{63,63};
+};
 struct RigRecipe {
     std::string name="Sling Press";
     Chamber kind=Chamber::Sling;
@@ -58,6 +65,7 @@ struct RigRecipe {
     // Built-in Cascade Loadworks comparison: weak, reinforced, no safety net, two-stage relay, relay control.
     int cascadeMode=0;
     int reboundMode=0; // 0 legacy, 1 dual coupled draw, 2 disconnected far spring bank, 3 separate preload
+    ReboundLayoutRecipe reboundLayout{};
     bool lightCounterweight=false, interlock=false;
     LiftSensorRecipe liftSensor{};
     LiftConstructionRecipe liftConstruction{};
@@ -75,6 +83,10 @@ RigRecipe reboundRecipe(int mode=0);
 RigRecipe counterweightRecipe(bool light=false,bool interlock=false);
 RigRecipe loadRecipe(const std::filesystem::path& file);
 std::string encodeLiftworksRecipe(const RigRecipe& recipe);
+std::string encodeReboundRecipe(const RigRecipe& recipe);
+float reboundBayCenter(const RigRecipe&,unsigned bay);
+unsigned reboundSpringMask(const RigRecipe&,unsigned bay);
+bool reboundStockInReceiver(const RigRecipe&,unsigned bay,Vec3);
 Scene buildRigScene(const RigRecipe& recipe);
 struct Frame {
     Vec3 cargo{};

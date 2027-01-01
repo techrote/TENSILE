@@ -204,7 +204,7 @@ struct View {
     void selectTab(int tab) {
         stopInput();game.reset();
         game=tab==7?std::make_unique<tensile::SlingPress>(Chamber::Crane):tab==6?std::make_unique<tensile::SlingPress>(tensile::counterweightRecipe(lightCounterweight,interlock)):tab==3?std::make_unique<tensile::SlingPress>(authored):tab==5?std::make_unique<tensile::SlingPress>(tensile::cascadeRecipe(cascadeMode)):tab==4?std::make_unique<tensile::SlingPress>(tensile::reboundRecipe(reboundMode)):std::make_unique<tensile::SlingPress>(Chamber(tab));
-        selectedTab=tab;paused=false;carry=0;camera=tab==4&&reboundMode?0:tab>=6||counterweight()?1:2;liftSelected=false;zoom=1;handleVisible=liftVisible=false;
+        selectedTab=tab;paused=false;carry=0;camera=rebound()&&game->recipe().reboundMode?0:tab>=6||counterweight()?1:2;liftSelected=false;zoom=1;handleVisible=liftVisible=false;
     }
     bool canDraw() const {return game->frame().result==Result::Ready||game->frame().result==Result::Drawing||(tensile::liftFreeform(game->recipe())&&game->frame().result==Result::Released);}
     void stopInput() { dragging=false; up=down=liftUp=liftDown=lowerUp=lowerDown=fine=false; }
@@ -311,7 +311,7 @@ struct View {
         if(k=='7'||k==VK_F7) {selectTab(6);return;}
         if(k=='M'&&counterweight()&&selectedTab==3&&authored.interlock){authored.lightCounterweight=!authored.lightCounterweight;selectTab(3);return;}
         if(k=='M'&&counterweight()) {if(lightCounterweight)interlock=!interlock;lightCounterweight=!lightCounterweight;selectTab(6);return;}
-        if(k=='M'&&rebound()) {reboundMode=(reboundMode+1)%4;selectTab(4);return;}
+        if(k=='M'&&rebound()&&selectedTab==4) {reboundMode=(reboundMode+1)%4;selectTab(4);return;}
         if(k=='M'&&cascade()) {cascadeMode=(cascadeMode+1)%5;selectTab(5);return;}
         if(k==VK_TAB&&twoGrip()) {stopInput();liftSelected=!liftSelected;return;}
         if(k=='R') {stopInput();game->reset();paused=false;carry=0;}
@@ -579,8 +579,12 @@ struct View {
         if(rebound()){
             auto labelWorld=[&](Vec3 p,const wchar_t* n,COLORREF c){const auto s=project(p);label(s.x,s.y,n,c);};
             if(recipe.reboundMode){
-                labelWorld({-.36f,1.30f,-1.15f},L"BAY A",amber);
-                labelWorld({-.36f,1.30f,1.15f},recipe.reboundMode==2?L"BAY B / NO SPRINGS":L"BAY B",amber);
+                const auto bankLabel=[&](unsigned bank){
+                    const auto columns=std::popcount(tensile::reboundSpringMask(recipe,bank));
+                    return std::wstring(bank?L"BAY B / ":L"BAY A / ")+std::to_wstring(columns*8)+L" SPRINGS";
+                };
+                labelWorld({-.36f,1.30f,tensile::reboundBayCenter(recipe,0)},bankLabel(0).c_str(),amber);
+                labelWorld({-.36f,1.30f,tensile::reboundBayCenter(recipe,1)},bankLabel(1).c_str(),amber);
                 if(!splitRebound())labelWorld({-1.65f,.65f,0},L"SHARED DRAW",teal);
             }else{
                 labelWorld({-.36f,1.30f,0},L"BREAKAWAY CURTAIN",amber);
@@ -700,7 +704,7 @@ struct View {
         button(workshopButton(w),L"WORKSHOP (B)");
         static constexpr const wchar_t* tabNames[]={L"1  Sling",L"2  Bridge",L"3  Transfer",L"4  Authored",L"5  Rebound",L"6  Cascade",L"7  Balance",L"8  Gantry"};
         for(int i=0;i<8;i++) button(l.tabs[i],tabNames[i],true,selectedTab==i);
-        label(18,75,crane()?L"A/D trolley, W/S hoist or drag. Space release. U recover missed load; G catch.":counterweight()?(tensile::liftFreeform(recipe)?L"W/S support; J drop A; K drop B. Space arms link; R reset.":selectedTab==3?L"Drag support down or W/S. M: compare ballast in this authored rig. Space: assess.":L"Drag support down or W/S. M: dense/light and Interlock variants. Space: assess."):cascade()?L"A/D light gate; E/Q dense gate. Tab W/S. M: fresh rig. Space: assess.":rebound()?(splitRebound()?L"Drag either ring. Tab picks W/S; Q/E A, A/D B. Space releases both. M next.":L"Drag left or S preload; W ease. Space releases. M: compare / separate preload."):transfer()?L"Drag the rings; A/D lift, E/Q lower. Tab selects W/S. Shift fine."
+        label(18,75,crane()?L"A/D trolley, W/S hoist or drag. Space release. U recover missed load; G catch.":counterweight()?(tensile::liftFreeform(recipe)?L"W/S support; J drop A; K drop B. Space arms link; R reset.":selectedTab==3?L"Drag support down or W/S. M: compare ballast in this authored rig. Space: assess.":L"Drag support down or W/S. M: dense/light and Interlock variants. Space: assess."):cascade()?L"A/D light gate; E/Q dense gate. Tab W/S. M: fresh rig. Space: assess.":rebound()?(splitRebound()?(selectedTab==3?L"Drag either ring. Tab picks W/S; Q/E A, A/D B. Space releases both; 5 built-ins.":L"Drag either ring. Tab picks W/S; Q/E A, A/D B. Space releases both. M next."):L"Drag left or S preload; W ease. Space releases. M: compare / separate preload."):transfer()?L"Drag the rings; A/D lift, E/Q lower. Tab selects W/S. Shift fine."
                     :bridge()?L"Drag teal ring right; W/S or arrows. Orange links form the seam. Shift fine."
                                :L"Drag teal ring down; W/S or arrows. Shift fine. Wheel zoom.",muted);
         solid({0,hudTop,w,h},RGB(23,31,37));
