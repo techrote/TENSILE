@@ -938,7 +938,36 @@ int witness(View& v,const std::filesystem::path& out) {
     check(v.cutaway&&v.game->frame().inside==seated.inside&&v.game->frame().broken==seated.broken&&v.game->frame().result==seated.result,"cutaway and camera are view-only");
     return pass?0:1;
 }
+int coupledRecipeViewWitness(View& v,const std::filesystem::path& out) {
+    std::filesystem::create_directories(out);bool ok=true;
+    auto check=[&](bool yes,const char* label){std::printf("%s %s\n",yes?"PASS":"FAIL",label);ok&=yes;};
+    auto& q=*v.game;const auto initial=q.particles();
+    const auto rows=q.recipe().reboundLayout.couplerRows;
+    const unsigned count=2*std::popcount(unsigned(rows));
+    auto actualIntact=[&](){const auto bits=q.brokenMask();const auto& scene=q.scene();unsigned live=0;
+        for(size_t i=0;i<scene.links.size();++i)if(tensile::reboundCouplerLink(scene,scene.links[i])&&!(bits[i/32]&(1u<<(i%32))))++live;return live;};
+    check(v.splitRebound()&&rows==85&&tensile::reboundSpringMask(q.recipe(),1)==0&&actualIntact()==count,
+        "authored split Rebound and eight real couplers loaded");
+    check(v.capture(out/L"01-authored-coupler.bmp",1120,780),"actual native authored coupler capture");
+    v.key('S',true);for(int i=0;i<65;++i)v.step();v.key('S',false);
+    for(int i=0;i<120;++i)v.step();const auto before=q.frame();
+    check(std::abs(q.draw()-.65f)<.002f&&q.lift()==0&&before.couplerIntact==count&&!before.broken,
+        "ordinary A draw with B not driven and couplers intact");
+    check(v.capture(out/L"02-coupler-draw.bmp",1120,780),"actual held coupler capture");
+    v.key(VK_SPACE,true);float excursion=0;
+    for(int i=0;i<535;++i){v.step();excursion=std::max(excursion,std::abs(q.frame().ramCenterX[1]-before.ramCenterX[1]));if(int(q.frame().result)>=int(Result::Seated))break;}
+    const auto f=q.frame();
+    std::printf("view B excursion=%.6f caught=%u/%u couplers=%u bad=%u\n",excursion,f.lower[0],f.lower[1],f.couplerIntact,q.stats().badParticles);
+    check(excursion>.25f&&f.couplerIntact==count&&!q.stats().badParticles&&f.originalFound==550&&q.lift()==0,
+        "physical movement reaches undriven B; not a stock-recovery claim");
+    check(v.capture(out/L"03-coupler-result.bmp",1120,780),"actual native result capture");
+    v.key('R',true);const auto& reset=q.particles();bool exact=reset.size()==initial.size();
+    for(size_t i=0;i<reset.size()&&exact;++i)exact=reset[i].id==initial[i].id&&reset[i].position.x==initial[i].position.x&&reset[i].position.y==initial[i].position.y&&reset[i].position.z==initial[i].position.z;
+    check(exact&&q.draw()==0&&q.lift()==0&&actualIntact()==count&&!q.frame().broken,"exact authored reset");
+    return ok?0:1;
+}
 int recipeWitness(View& v,const std::filesystem::path& out) {
+    if(v.rebound())return coupledRecipeViewWitness(v,out);
     std::filesystem::create_directories(out);
     bool pass=true;auto check=[&](bool x,const char* label){std::printf("%s %s\n",x?"PASS":"FAIL",label);pass &=x;};
     auto show=[&](const char* phase){const auto& f=v.game->frame();std::printf("%s state=%d cargo=%u/%u xyz=(%.3f %.3f %.3f) links=%u depth=%u speed=%.3f gpu_ms=%.3f\n",phase,int(f.result),f.inside,v.game->cargoCount(),f.cargo.x,f.cargo.y,f.cargo.z,f.broken,f.settleTicks,f.speed,v.game->stats().gpuMs);};

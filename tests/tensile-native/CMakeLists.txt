@@ -99,3 +99,6 @@ set_tests_properties(native-rebound-authored-layout PROPERTIES LABELS GPU)
 add_test(NAME native-rebound-authored-coupler COMMAND tensile-witness rebound-coupler
     "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tensile/rebound-coupled.tensile")
 set_tests_properties(native-rebound-authored-coupler PROPERTIES LABELS GPU)
+add_test(NAME native-rebound-coupler-view COMMAND tensile-play --recipe-witness
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tensile/rebound-coupled.tensile" "${CMAKE_CURRENT_BINARY_DIR}/rebound-coupler-witness")
+set_tests_properties(native-rebound-coupler-view PROPERTIES LABELS GPU)
