@@ -23,6 +23,24 @@ inline RigRecipe liftWorkshopStarter(){
     return q;
 }
 
+enum class LiftSection { Front, Plan };
+inline float sectionPlane(const Scene& scene,LiftSection axis,float plane){
+    const auto low=axis==LiftSection::Front?scene.boxMin.z:scene.boxMin.y;
+    const auto high=axis==LiftSection::Front?scene.boxMax.z:scene.boxMax.y;
+    return std::clamp(plane,low,high);
+}
+inline float sectionRadius(const Vec4& p,LiftSection axis,float plane){
+    const float d=(axis==LiftSection::Front?p.z:p.y)-plane;
+    return d*d<p.w*p.w?std::sqrt(p.w*p.w-d*d):0.f;
+}
+struct SectionCount { size_t grains=0,pinned=0; };
+inline SectionCount sectionCount(const Scene& scene,LiftSection axis,float plane){
+    SectionCount count;
+    for(size_t i=0;i<scene.pos.size();++i)if(sectionRadius(scene.pos[i],axis,plane)>0){
+        ++count.grains;if(scene.phase[i]&kFlagPinned)++count.pinned;
+    }
+    return count;
+}
 class LiftWorkshop {
     RigRecipe q_;
     Scene preview_;

@@ -80,3 +80,6 @@ set_tests_properties(native-liftworks-history-workshop PROPERTIES LABELS GPU WOR
 
 add_test(NAME native-liftworks-material-workshop COMMAND tensile-play --material-workshop-witness "${CMAKE_CURRENT_BINARY_DIR}/material-workshop-witness")
 set_tests_properties(native-liftworks-material-workshop PROPERTIES LABELS GPU WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+
+add_test(NAME native-liftworks-inspector-workshop COMMAND tensile-play --inspector-workshop-witness "${CMAKE_CURRENT_BINARY_DIR}/inspector-workshop-witness")
+set_tests_properties(native-liftworks-inspector-workshop PROPERTIES LABELS GPU WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../..")

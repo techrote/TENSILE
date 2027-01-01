@@ -434,6 +434,16 @@ int main(int argc,char** argv) try {
     require(!history.undo()&&history.redoCount()==32,"bounded undo exhausted");
     for(int i=0;i<32;i++)require(history.redo(),"history capacity redo");
     require(!history.redo()&&history.undoCount()==32,"bounded redo exhausted");
+    const auto draft=history.encoded();const auto count=history.preview().pos.size(),historyDepth=history.undoCount();
+    const auto& sectionScene=history.preview();
+    Vec4 sphere{};sphere.w=.10f;
+    require(std::abs(sectionRadius(sphere,LiftSection::Front,.06f)-.08f)<.00001f&&sectionRadius(sphere,LiftSection::Plan,.10f)==0.f,"exact radial cross section and tangent");
+    require(sectionPlane(sectionScene,LiftSection::Front,-100.f)==sectionScene.boxMin.z&&sectionPlane(sectionScene,LiftSection::Plan,100.f)==sectionScene.boxMax.y,"section bounds");
+    const auto front=sectionCount(sectionScene,LiftSection::Front,0.f);
+    const auto plan=sectionCount(sectionScene,LiftSection::Plan,history.recipe().liftConstruction.floorY);
+    require(front.grains>0&&plan.grains>0&&front.pinned<=front.grains&&plan.pinned<=plan.grains,"native front and plan census");
+    require(history.encoded()==draft&&history.preview().pos.size()==count&&history.undoCount()==historyDepth,"section inspection cannot change staging or history");
+    std::cout<<"Workshop sections: front "<<front.grains<<" / "<<front.pinned<<" pinned; plan "<<plan.grains<<" / "<<plan.pinned<<" pinned.\n";
     std::cout<<"Workshop history: bounded 32-step undo/redo, invalid and no-op edits preserve redo, native previews restored.\n";
     std::cout<<"Workshop actual preview: starter "<<initialCount<<" particles / "<<initialActive<<" active / "<<initialLinks<<" links; high-stock authored "<<largeCount<<" / "<<largeActive<<" / "<<largeLinks<<". CPU staging plus contracts "<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count()<<" ms total (not solver timing).\n";
     std::cout<<"Constructed raised tray, independent guide removal, exact linked reopen, changed stock census and goal negatives passed.\n";

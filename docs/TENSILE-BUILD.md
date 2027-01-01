@@ -142,3 +142,7 @@ Load `--recipe examples/tensile/liftworks-raised.tensile` for physically differe
 ### F3 — linked construction and large active stock
 
 B/Workshop now has twenty real editable fields. Set A→B relay to Linked for an independently constructed B module, play the ordinary native lever and assess, watch A fall and rest, then B's distinct shelf retract and load fall. Set Isolated to open the relay without a geometry/stock change and compare. The mode, B width/height and A-to-B rest dwell are authored through the same save/reopen path. See TENSILE-RECIPES for the syntax and positive/negative local witness commands. This is an initial bounded connected module, not the full arbitrary part graph or live-state editing.
+
+### G2 - Construction inspector
+
+Use B to open Workshop, change a construction field, then I/INSPECT to look through the native initial geometry in the larger front and plan sections. Sweep their planes with arrow taps or +/- controls, return with I/Esc, then Apply to launch the inspected recipe. Native Windows witness from repository root: `tensile-play --inspector-workshop-witness <fresh-output-folder>`. It captures compact/full native GDI renders, verifies staged or live state cannot be modified from the inspector, and applies the exact inspected native grain/link inventory. In CTest the witness is native-liftworks-inspector-workshop (GPU).
