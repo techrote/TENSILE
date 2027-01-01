@@ -38,6 +38,7 @@ void validateLiftworks(const RigRecipe& q){
     require(c.floorLayers>=1&&c.floorLayers<=4,"Invalid receiver floor layers");
     const auto& relay=q.liftRelay;
     require(relay.mode>=0&&relay.mode<=5&&relay.width>=5&&relay.width<=17&&relay.height>=2&&relay.height<=12&&relay.dwellTicks>=1&&relay.dwellTicks<=120,"Invalid relay construction or link");
+    require(relay.depth>=5&&relay.depth<=21&&relay.guardMask>=0&&relay.guardMask<=3&&relay.floorLayers>=1&&relay.floorLayers<=4&&std::isfinite(relay.floorY)&&relay.floorY>=.20f&&relay.floorY<=1.15f,"Invalid relay receiver geometry");
     require(!q.name.empty()&&q.name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_ .")==std::string::npos,"Invalid Liftworks name");
 }
 void validate(const RigRecipe& q){
@@ -180,15 +181,16 @@ Scene buildCounterweight(bool light,bool interlock,const LiftConstructionRecipe&
     if(relay.mode){
       const float dx=liftRelayOffset;
       mat(7,1.2f,1e10f,.08f);
-      block(relay.width,relay.height,21,dx+2.91f+(15-relay.width)*.5f*p,2.144f,-10*p,7,5);
+      block(relay.width,relay.height,relay.depth,dx+2.91f+(15-relay.width)*.5f*p,2.144f,-10*p+(21-relay.depth)*.5f*p,7,5);
       for(int z=-11;z<=11;z++)for(int x=0;x<19;x++){
         add(dx+2.82f+x*p,2.10f,z*p,6,heldBy(2));
-        for(int l=0;l<3;l++)add(dx+2.82f+x*p,.50f-l*p,z*p,4,kFlagPinned);
+        for(int l=0;l<relay.floorLayers;l++)add(dx+2.82f+x*p,relay.floorY-l*p,z*p,4,kFlagPinned);
       }
       for(int z=-11;z<=11;z++){
         for(int y=0;y<14;y++){
-          add(dx+2.78f,.544f+y*p,z*p,4,kFlagPinned);
-          add(dx+3.656f,.544f+y*p,z*p,4,kFlagPinned);
+          const float Y=.544f+y*p+(relay.floorY-.50f);
+          if(relay.guardMask&1)add(dx+2.78f,Y,z*p,4,kFlagPinned);
+          if(relay.guardMask&2)add(dx+3.656f,Y,z*p,4,kFlagPinned);
         }
         for(int y=0;y<13;y++)add(dx+3.656f,2.19f+y*p,z*p,4,kFlagPinned);
       }
@@ -302,6 +304,7 @@ RigRecipe loadRecipe(const std::filesystem::path& file){
             else if(key=="retainer"){int active=0;ok=bool(row>>active)&&(active==0||active==1);q.liftConstruction.retainer=active==1;}
             else if(key=="floor_layers")ok=bool(row>>q.liftConstruction.floorLayers);
             else if(key=="relay"){auto& r=q.liftRelay;ok=bool(row>>r.mode>>r.width>>r.height>>r.dwellTicks);}
+            else if(key=="relay_geometry"){auto& r=q.liftRelay;ok=bool(row>>r.depth>>r.floorY>>r.guardMask>>r.floorLayers);}
             else fail("unsupported Liftworks field");
         }
         else if(key=="bounds")ok=vec(q.boxMin)&&vec(q.boxMax);
@@ -342,6 +345,7 @@ std::string encodeLiftworksRecipe(const RigRecipe& q){
     if(c.floorLayers!=1)out<<"floor_layers "<<c.floorLayers<<'\n';
     const auto& r=q.liftRelay;
     if(r.mode||r.width!=17||r.height!=10||r.dwellTicks!=25)out<<"relay "<<r.mode<<' '<<r.width<<' '<<r.height<<' '<<r.dwellTicks<<'\n';
+    if(r.depth!=21||r.floorY!=.50f||r.guardMask!=3||r.floorLayers!=3)out<<"relay_geometry "<<r.depth<<' '<<r.floorY<<' '<<r.guardMask<<' '<<r.floorLayers<<'\n';
     return out.str();
 }
 uint32_t liftPlatenCount(const RigRecipe& q){
@@ -358,10 +362,14 @@ bool liftPlatenSettled(const RigRecipe& q,const Frame& f){
     return count>0&&f.interlockTripped&&f.interlockTravel>=1.f&&f.interlockFound==count&&f.interlockLow==count&&
         f.interlockCenterY<1.f+(q.liftConstruction.floorY-.50f)&&f.interlockSpeed<.18f;
 }
-uint32_t liftRelayCount(const RigRecipe& q){return q.interlock&&q.liftRelay.mode?uint32_t(q.liftRelay.width*q.liftRelay.height*21):0;}
+uint32_t liftRelayCount(const RigRecipe& q){return q.interlock&&q.liftRelay.mode?uint32_t(q.liftRelay.width*q.liftRelay.height*q.liftRelay.depth):0;}
+bool liftRelayInReceiver(const RigRecipe& q,Vec3 p){
+    const float floor=q.liftRelay.floorY;
+    return p.y>floor&&p.y<1.46f+(floor-.50f)&&p.x>2.70f+liftRelayOffset&&p.x<3.75f+liftRelayOffset&&std::abs(p.z)<.60f;
+}
 bool liftRelaySettled(const RigRecipe& q,const Frame& f){
     const auto n=liftRelayCount(q);
-    return n&&f.relayTripped&&f.relayTravel>=1.f&&f.relayFound==n&&f.relayLow==n&&f.relayCenterY<1.f&&f.relaySpeed<.18f;
+    return n&&f.relayTripped&&f.relayTravel>=1.f&&f.relayFound==n&&f.relayLow==n&&f.relayCenterY<1.f+(q.liftRelay.floorY-.50f)&&f.relaySpeed<.18f;
 }
 bool liftFreeform(const RigRecipe& q){return q.interlock&&(q.liftRelay.mode==4||q.liftRelay.mode==5);}
 bool liftPlatenArrived(const RigRecipe& q,const Frame& f){
@@ -681,7 +689,7 @@ void SlingPress::sampleCounterweight(){
         if(recipe_.interlock&&v.source==4&&v.material==5){++frame_.interlockFound;frame_.interlockCenterY+=v.position.y;frame_.interlockLow+=liftPlatenInReceiver(recipe_,v.position);frame_.interlockSpeed=std::max(frame_.interlockSpeed,std::hypot(v.velocity.x,v.velocity.y,v.velocity.z));continue;}
         if(recipe_.interlock&&recipe_.liftRelay.mode&&v.source==5&&v.material==7){
             ++frame_.relayFound;frame_.relayCenterY+=v.position.y;
-            frame_.relayLow+=v.position.y>.50f&&v.position.y<1.46f&&v.position.x>2.70f+liftRelayOffset&&v.position.x<3.75f+liftRelayOffset&&std::abs(v.position.z)<.60f;
+            frame_.relayLow+=liftRelayInReceiver(recipe_,v.position);
             frame_.relaySpeed=std::max(frame_.relaySpeed,std::hypot(v.velocity.x,v.velocity.y,v.velocity.z));continue;
         }
         if(v.source!=1&&v.source!=2)continue;

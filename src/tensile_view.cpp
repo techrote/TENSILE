@@ -51,9 +51,9 @@ struct WorkshopLayout {
 RECT workshopButton(int w){return {w-164,5,w-18,32};}
 WorkshopLayout workshopLayout(int w,int h){
     WorkshopLayout l{};
-    const int gap=8, margin=18, controlsY=std::max(135,h-303);
+    const int gap=8, margin=18, rows=(int(LiftField::Count)+3)/4, controlsY=std::max(135,h-303-(rows-5)*44);
     l.preview={margin,46,w-margin,controlsY-7};
-    const int width=(w-2*margin-3*gap)/4,rowH=(h-72-controlsY-4*gap)/5;
+    const int width=(w-2*margin-3*gap)/4,rowH=(h-72-controlsY-(rows-1)*gap)/rows;
     for(int i=0;i<int(LiftField::Count);i++){
         int x=margin+(i%4)*(width+gap),y=controlsY+(i/4)*(rowH+gap);
         l.rows[i]={x,y,x+width,y+rowH};
@@ -326,10 +326,10 @@ struct View {
         label({l.preview.left+7,l.preview.top+2,l.preview.right-5,l.preview.top+23},L"Centre slice: teal lever | amber payload | terracotta ballast / platen | green shelf",muted);
         const auto& a=q.liftSensor;const auto& c=q.liftConstruction;
         auto d=[](float v){std::wostringstream out;out<<std::fixed<<std::setprecision(2)<<v;return out.str();};
-        const std::array<const wchar_t*,int(LiftField::Count)> names={L"Ballast",L"Min payload Y (m)",L"Centre payload Y (m)",L"Max ballast Y (m)",L"Max speed (m/s)",L"Dwell (ticks)",L"Shelf travel (m)",L"Shelf duration (ticks)",L"Platen width",L"Platen height",L"Platen depth",L"Catch floor (m)",L"Guard rows",L"Side guards",L"Upper retainer",L"Floor layers",L"Relay wiring",L"B width",L"B height",L"Relay dwell (ticks)"};
+        const std::array<const wchar_t*,int(LiftField::Count)> names={L"Ballast",L"Min payload Y (m)",L"Centre payload Y (m)",L"Max ballast Y (m)",L"Max speed (m/s)",L"Dwell (ticks)",L"Shelf travel (m)",L"Shelf duration (ticks)",L"Platen width",L"Platen height",L"Platen depth",L"Catch floor (m)",L"Guard rows",L"Side guards",L"Upper retainer",L"Floor layers",L"Relay wiring",L"B width",L"B height",L"Relay dwell (ticks)",L"B depth",L"B catch floor (m)",L"B side guards",L"B floor layers"};
         const wchar_t* guards[]={L"None",L"Left",L"Right",L"Both"};
         const wchar_t* relayModes[]={L"Absent",L"Linked",L"Isolated",L"Arrival",L"Freeform",L"Reverse (B->A)"};
-        const std::array<std::wstring,int(LiftField::Count)> values={q.lightCounterweight?L"Light":L"Dense",d(a.payloadMinY),d(a.payloadCenterY),d(a.ballastMaxY),d(a.maxSpeed),std::to_wstring(a.dwellTicks),d(a.shelfDistance),std::to_wstring(a.shelfTicks),std::to_wstring(c.platenShape[0]),std::to_wstring(c.platenShape[1]),std::to_wstring(c.platenShape[2]),d(c.floorY),std::to_wstring(c.guardRows),guards[c.guardMask],c.retainer?L"On":L"Off",std::to_wstring(c.floorLayers),relayModes[q.liftRelay.mode],std::to_wstring(q.liftRelay.width),std::to_wstring(q.liftRelay.height),std::to_wstring(q.liftRelay.dwellTicks)};
+        const std::array<std::wstring,int(LiftField::Count)> values={q.lightCounterweight?L"Light":L"Dense",d(a.payloadMinY),d(a.payloadCenterY),d(a.ballastMaxY),d(a.maxSpeed),std::to_wstring(a.dwellTicks),d(a.shelfDistance),std::to_wstring(a.shelfTicks),std::to_wstring(c.platenShape[0]),std::to_wstring(c.platenShape[1]),std::to_wstring(c.platenShape[2]),d(c.floorY),std::to_wstring(c.guardRows),guards[c.guardMask],c.retainer?L"On":L"Off",std::to_wstring(c.floorLayers),relayModes[q.liftRelay.mode],std::to_wstring(q.liftRelay.width),std::to_wstring(q.liftRelay.height),std::to_wstring(q.liftRelay.dwellTicks),std::to_wstring(q.liftRelay.depth),d(q.liftRelay.floorY),guards[q.liftRelay.guardMask],std::to_wstring(q.liftRelay.floorLayers)};
         for(int i=0;i<int(LiftField::Count);i++){
             auto r=l.rows[i];solid(r,RGB(29,40,46));label({r.left+4,r.top,r.right-4,r.bottom-20},names[i],muted);
             label({r.left+32,r.bottom-20,r.right-32,r.bottom-2},values[i],pale,DT_CENTER|DT_VCENTER);
@@ -1203,6 +1203,46 @@ int freeformWorkshopWitness(View& v,const std::filesystem::path& out){
     v.key('R',true);f=v.game->frame();check(!f.relayTripped&&!f.interlockTripped&&!f.relayLow&&!f.interlockLow,"forward reset restores held stocks");
     return ok?0:1;
 }
+int geometryWorkshopWitness(View& v,const std::filesystem::path& out){
+    std::filesystem::create_directories(out);bool ok=true;
+    auto check=[&](bool yes,const char* why){ok&=yes;std::printf("%s %s\n",yes?"PASS":"FAIL",why);std::fflush(stdout);};
+    const int w=704,h=491;auto layout=workshopLayout(w,h);
+    auto click=[&](RECT r){return v.clickUi((r.left+r.right)/2,(r.top+r.bottom)/2,w,h);};
+    auto tick=[&](int n){for(int t=0;t<n;++t)v.step();};
+    if(!click(workshopButton(w))||!v.workshop||!v.loadWorkshopFrom(L"examples/tensile/liftworks-raised-b.tensile")) return 1;
+    const auto original=v.workshop->encoded();
+    const auto count=v.workshop->preview().pos.size(),links=v.workshop->preview().links.size();
+    check(count==27097&&links==228898&&tensile::liftRelayCount(v.workshop->recipe())==1092,"load real independent raised B fixture");
+    check(click(layout.minus[int(LiftField::RelayDepth)])&&v.workshop->preview().pos.size()!=count,"depth button edits actual native stock");
+    check(click(layout.plus[int(LiftField::RelayDepth)])&&v.workshop->encoded()==original,"depth roundtrip");
+    check(click(layout.minus[int(LiftField::RelayGuardMask)])&&v.workshop->preview().pos.size()==count-322,"guard button removes pinned native geometry");
+    check(click(layout.plus[int(LiftField::RelayGuardMask)])&&v.workshop->encoded()==original,"guard roundtrip");
+    check(click(layout.minus[int(LiftField::RelayFloorLayers)])&&v.workshop->preview().pos.size()==count-437,"backing button removes pinned layer");
+    check(click(layout.plus[int(LiftField::RelayFloorLayers)])&&v.workshop->encoded()==original,"backing roundtrip");
+    check(click(layout.minus[int(LiftField::RelayFloor)])&&v.workshop->encoded()!=original,"floor button edits B receiver");
+    check(click(layout.plus[int(LiftField::RelayFloor)])&&v.workshop->encoded()==original,"floor roundtrip");
+    check(v.capture(out/L"01-raised-B-preview.bmp",w,h),"compact raised B preview capture");
+    check(click(layout.apply)&&v.game->scene().pos.size()==count&&v.game->scene().links.size()==links,"apply exact independent raised B geometry");
+    const auto ac=tensile::liftPlatenCount(v.game->recipe()),bc=tensile::liftRelayCount(v.game->recipe());
+    auto report=[&](const char* name,const auto& f){std::printf("%s A=%u/%u B=%u/%u B_y=%.3f B_speed=%.3f A_trip=%d B_trip=%d broken=%u bad=%u\n",name,f.interlockLow,ac,f.relayLow,bc,f.relayCenterY,f.relaySpeed,f.interlockTripped,f.relayTripped,f.broken,v.game->stats().badParticles);std::fflush(stdout);};
+    tick(70);v.key('J',true);tick(410);auto f=v.game->frame();report("unarmed-forward",f);
+    check(f.interlockLow==ac&&!f.relayTripped&&!f.relayLow,"actual unarmed arrival holds asymmetric B");
+    check(v.capture(out/L"02-A-delivered-B-held.bmp"),"held B capture");
+    v.key('R',true);v.key(VK_SPACE,true);v.key('J',true);
+    int a=-1,b=-1,entry=-1;
+    for(int t=0;t<650;++t){v.step();f=v.game->frame();if(a<0&&tensile::liftPlatenArrived(v.game->recipe(),f))a=t;if(b<0&&f.relayTripped)b=t;if(entry<0&&f.relayLow)entry=t;}
+    report("forward",f);std::printf("forward events=%d/%d/%d\n",a,b,entry);
+    check(a>=0&&b>=a+int(v.game->recipe().liftRelay.dwellTicks)-1&&entry>b&&f.interlockLow==ac&&f.relayLow==bc&&f.relayFound==bc&&!f.broken&&!v.game->stats().badParticles,"raised B receives original stock on observed forward linkage");
+    check(v.capture(out/L"03-forward-raised-B.bmp"),"forward raised B capture");
+    check(click(workshopButton(w))&&click(layout.plus[int(LiftField::RelayMode)])&&v.workshop->preview().pos.size()==count&&v.workshop->preview().links.size()==links,"reverse mode preserves independent native geometry");
+    check(click(layout.apply),"apply reverse raised B geometry");tick(70);v.key(VK_SPACE,true);v.key('K',true);a=b=entry=-1;
+    for(int t=0;t<650;++t){v.step();f=v.game->frame();if(a<0&&tensile::liftRelayArrived(v.game->recipe(),f))a=t;if(b<0&&f.interlockTripped)b=t;if(entry<0&&f.interlockLow)entry=t;}
+    report("reverse",f);std::printf("reverse events=%d/%d/%d\n",a,b,entry);
+    check(a>=0&&b>=a+int(v.game->recipe().liftRelay.dwellTicks)-1&&entry>b&&f.interlockLow==ac&&f.relayLow==bc&&f.relayFound==bc&&!f.broken&&!v.game->stats().badParticles,"raised B stock physically triggers reverse and delivers both");
+    check(v.capture(out/L"04-reverse-raised-B.bmp"),"reverse raised B capture");
+    v.key('R',true);f=v.game->frame();check(!f.interlockTripped&&!f.relayTripped&&!f.relayLow&&!f.interlockLow&&v.game->scene().pos.size()==count,"reset restores authored geometry");
+    return ok?0:1;
+}
 int reverseWorkshopWitness(View& v,const std::filesystem::path& out){
     std::filesystem::create_directories(out);bool ok=true;
     auto check=[&](bool yes,const char* why){ok&=yes;std::printf("%s %s\n",yes?"PASS":"FAIL",why);std::fflush(stdout);};
@@ -1236,6 +1276,7 @@ int reverseWorkshopWitness(View& v,const std::filesystem::path& out){
 }
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     int argc=0; LPWSTR* argv=CommandLineToArgvW(GetCommandLineW(),&argc);
+    bool geometryTesting=argc==3&&std::wstring(argv[1])==L"--geometry-workshop-witness";
     bool reverseTesting=argc==3&&std::wstring(argv[1])==L"--reverse-workshop-witness";
     bool freeformTesting=argc==3&&std::wstring(argv[1])==L"--freeform-workshop-witness";
     bool linkedRelayTesting=argc==3&&std::wstring(argv[1])==L"--linked-relay-workshop-witness";
@@ -1248,13 +1289,14 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     bool reboundTesting=argc==3&&std::wstring(argv[1])==L"--rebound-witness";
     bool recipeTesting=argc==4&&std::wstring(argv[1])==L"--recipe-witness";
     bool recipeLaunch=argc==3&&std::wstring(argv[1])==L"--recipe";
-    std::filesystem::path out=(reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||reboundTesting||cascadeTesting||counterweightTesting)?std::filesystem::path(argv[2]):recipeTesting?std::filesystem::path(argv[3]):std::filesystem::path();
+    std::filesystem::path out=(geometryTesting||reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||reboundTesting||cascadeTesting||counterweightTesting)?std::filesystem::path(argv[2]):recipeTesting?std::filesystem::path(argv[3]):std::filesystem::path();
     std::filesystem::path rec=(recipeTesting||recipeLaunch)?std::filesystem::path(argv[2]):std::filesystem::path();
     LocalFree(argv);
-    if(reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||recipeTesting||reboundTesting||cascadeTesting||counterweightTesting) setFatalQuiet(true);
+    if(geometryTesting||reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||recipeTesting||reboundTesting||cascadeTesting||counterweightTesting) setFatalQuiet(true);
     View v;
     if(recipeTesting||recipeLaunch)v.authored=tensile::loadRecipe(rec);
     v.selectTab(craneTesting?7:counterweightTesting?6:cascadeTesting?5:reboundTesting?4:recipeTesting||recipeLaunch?3:0);
+    if(geometryTesting) return geometryWorkshopWitness(v,out);
     if(reverseTesting) return reverseWorkshopWitness(v,out);
     if(freeformTesting) return freeformWorkshopWitness(v,out);
     if(linkedRelayTesting) return linkedRelayWorkshopWitness(v,out);
@@ -1274,4 +1316,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     if(!hwnd) return 2;ShowWindow(hwnd,show);SetTimer(hwnd,1,12,nullptr);
     MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
     return int(msg.wParam);
-} catch(const std::exception& e) {if(wcsstr(GetCommandLineW(),L"--reverse-workshop-witness")||wcsstr(GetCommandLineW(),L"--freeform-workshop-witness")||wcsstr(GetCommandLineW(),L"--linked-relay-workshop-witness")||wcsstr(GetCommandLineW(),L"--workshop-witness")||wcsstr(GetCommandLineW(),L"--relay-witness")||wcsstr(GetCommandLineW(),L"--crane-witness")||wcsstr(GetCommandLineW(),L"--witness")||wcsstr(GetCommandLineW(),L"--recipe-witness")||wcsstr(GetCommandLineW(),L"--rebound-witness")||wcsstr(GetCommandLineW(),L"--cascade-witness")||wcsstr(GetCommandLineW(),L"--counterweight-witness"))std::fprintf(stderr,"%s\n",e.what());else MessageBoxA(nullptr,e.what(),"TENSILE startup error",MB_OK|MB_ICONERROR);return 3;}
+} catch(const std::exception& e) {if(wcsstr(GetCommandLineW(),L"--geometry-workshop-witness")||wcsstr(GetCommandLineW(),L"--reverse-workshop-witness")||wcsstr(GetCommandLineW(),L"--freeform-workshop-witness")||wcsstr(GetCommandLineW(),L"--linked-relay-workshop-witness")||wcsstr(GetCommandLineW(),L"--workshop-witness")||wcsstr(GetCommandLineW(),L"--relay-witness")||wcsstr(GetCommandLineW(),L"--crane-witness")||wcsstr(GetCommandLineW(),L"--witness")||wcsstr(GetCommandLineW(),L"--recipe-witness")||wcsstr(GetCommandLineW(),L"--rebound-witness")||wcsstr(GetCommandLineW(),L"--cascade-witness")||wcsstr(GetCommandLineW(),L"--counterweight-witness"))std::fprintf(stderr,"%s\n",e.what());else MessageBoxA(nullptr,e.what(),"TENSILE startup error",MB_OK|MB_ICONERROR);return 3;}

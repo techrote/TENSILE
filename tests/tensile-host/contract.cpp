@@ -329,6 +329,44 @@ int main(int argc,char** argv) try {
     const auto reverseEncoded=workshop.encoded();{std::ofstream out(file);out<<reverseEncoded;}
     auto reverseReopen=loadRecipe(file);std::filesystem::remove(file);
     require(liftFreeform(reverseReopen)&&encodeLiftworksRecipe(reverseReopen)==reverseEncoded,"reverse wiring roundtrips");
+    // F6: independently editable B geometry uses the same production builder,
+    // and the original A stock and native fixture are unchanged.
+    auto bStart=freeform; LiftWorkshop bWorkshop(bStart);
+    require(bWorkshop.preview().pos.size()==ls.pos.size()&&bWorkshop.preview().links.size()==ls.links.size(),"default B topology retained");
+    require(bWorkshop.encoded().find("relay_geometry")==std::string::npos,"default B recipe remains legacy-compatible");
+    const auto oldBCount=bWorkshop.preview().pos.size(),oldBLinks=bWorkshop.preview().links.size();
+    require(bWorkshop.adjust(LiftField::RelayDepth,-1)&&stock(bWorkshop.preview(),5)==17*10*20
+        &&bWorkshop.preview().pos.size()==oldBCount-17*10&&bWorkshop.preview().links.size()<oldBLinks,"B depth changes native linked stock");
+    const auto beforeGuard=bWorkshop.preview().pos.size();
+    require(bWorkshop.adjust(LiftField::RelayGuardMask,-1)&&bWorkshop.preview().pos.size()==beforeGuard-14*23,"B removes actual left pin wall");
+    const auto beforeBack=bWorkshop.preview().pos.size();
+    require(bWorkshop.adjust(LiftField::RelayFloorLayers,1)&&bWorkshop.preview().pos.size()==beforeBack+19*23,"B adds actual pinned backing");
+    require(bWorkshop.adjust(LiftField::RelayFloor,1)&&std::abs(bWorkshop.recipe().liftRelay.floorY-.55f)<1e-6f,"B floor moves independently");
+    auto changed=bWorkshop.recipe();auto changedScene=buildRigScene(changed);
+    require(stock(changedScene,4)==stock(ls,4)&&liftPlatenCount(changed)==2280,"A stock unchanged by all B edits");
+    for(size_t i=0;i<ls.pos.size()&&ls.pos[i].x<5.2f;++i) {
+        auto a=ls.pos[i],b=changedScene.pos[i];
+        require(a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w&&ls.phase[i]==changedScene.phase[i]&&ls.source[i]==changedScene.source[i],"A-side particle positions and identities unchanged");
+    }
+    const auto x=3.2f+liftRelayOffset;
+    require(liftRelayInReceiver(bStart,{x,.525f,0})&&!liftRelayInReceiver(changed,{x,.525f,0}),"raised B rejects stock below authored floor");
+    require(liftRelayInReceiver(changed,{x,.65f,0})&&!liftRelayInReceiver(changed,{x,.65f,.61f})&&!liftRelayInReceiver(changed,{x-2.f,.65f,0}),"receiver bounds follow actual B position");
+    Frame bObserved{};bObserved.relayTripped=true;bObserved.relayTravel=1;bObserved.relayFound=bObserved.relayLow=liftRelayCount(changed);bObserved.relayCenterY=1.025f;bObserved.relaySpeed=.01f;
+    auto lowSameStock=changed;lowSameStock.liftRelay.floorY=.50f;
+    require(liftRelaySettled(changed,bObserved)&&!liftRelaySettled(lowSameStock,bObserved),"same edited stock must satisfy independently authored rest height");
+    require(!liftRelaySettled(bStart,bObserved),"legacy census does not match edited B geometry");
+    bObserved.relayFound--;require(!liftRelaySettled(changed,bObserved),"missing edited B stock does not settle");
+    auto opened=loadRecipe(exampleDir/"liftworks-raised-b.tensile");auto openedScene=buildRigScene(opened);
+    require(liftRelayCount(opened)==12*7*13&&stock(openedScene,5)==12*7*13&&opened.liftRelay.guardMask==1&&opened.liftRelay.floorLayers==4,"new asymmetric starter from editable file");
+    auto savedB=encodeLiftworksRecipe(opened);{std::ofstream out(file);out<<savedB;}
+    const auto reopenedB=loadRecipe(file);std::filesystem::remove(file);
+    require(encodeLiftworksRecipe(reopenedB)==savedB&&buildRigScene(reopenedB).source==openedScene.source,"B geometry exact canonical roundtrip");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay_geometry 22 .5 3 3\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay_geometry 21 1.2 3 3\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay_geometry 21 .5 4 3\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay_geometry 21 .5 3 0\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay_geometry 21 .5 3 3\nrelay_geometry 21 .6 2 4\n");
+    std::cout<<"Independent B authored geometry: "<<openedScene.pos.size()<<" grains / "<<openedScene.links.size()<<" links; asymmetric stock, guard, backing, floor-relative receiver and strict roundtrip passed.\n";
     std::cout<<"Reverse freeform: native scene identity, armed B-arrival -> A, missing census/fracture/dwell negatives and save roundtrip passed.\n";
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay 6 17 10 25\n");
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay 1 18 10 25\n");

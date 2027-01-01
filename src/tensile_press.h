@@ -28,6 +28,9 @@ struct LiftConstructionRecipe {
 struct LiftRelayRecipe {
     int mode=0, width=17, height=10;
     uint32_t dwellTicks=25;
+    // Independent B construction, with defaults matching every existing relay.
+    int depth=21, guardMask=3, floorLayers=3;
+    float floorY=.50f;
 };
 inline constexpr float liftRelayOffset=3.1f;
 struct RigRecipe {
@@ -96,6 +99,7 @@ uint32_t liftPlatenCount(const RigRecipe&);
 bool liftPlatenInReceiver(const RigRecipe&,Vec3);
 bool liftPlatenSettled(const RigRecipe&,const Frame&);
 uint32_t liftRelayCount(const RigRecipe&);
+bool liftRelayInReceiver(const RigRecipe&,Vec3);
 bool liftRelaySettled(const RigRecipe&,const Frame&);
 bool liftFreeform(const RigRecipe&);
 bool liftPlatenArrived(const RigRecipe&,const Frame&);
