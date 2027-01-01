@@ -417,6 +417,24 @@ int main(int argc,char** argv) try {
     sceneContract(workshop.recipe(),1470,3696);
     workshop.replace(liftWorkshopStarter());
     require(workshop.encoded()==startEncoded&&workshop.preview().pos.size()==initialCount&&workshop.preview().links.size()==initialLinks,"restore exact initial authored state");
+    LiftWorkshop history(liftWorkshopStarter());
+    const auto baseline=history.encoded();const auto baselineCount=history.preview().pos.size();
+    require(!history.undo()&&!history.redo(),"fresh history empty");
+    require(history.adjust(LiftField::Width,1),"history records width");
+    auto alternate=history.encoded();auto alternateCount=history.preview().pos.size(),alternateLinks=history.preview().links.size();
+    require(history.undo()&&history.encoded()==baseline&&history.preview().pos.size()==baselineCount,"undo restores canonical recipe and native geometry");
+    require(!history.replace(history.recipe())&&history.redoCount()==1,"no-op preserves redo");
+    bool historyRejected=false;try{history.replace(workshopRecipe());}catch(const std::exception&){historyRejected=true;}
+    require(historyRejected&&history.redoCount()==1&&history.encoded()==baseline,"invalid import preserves history");
+    require(history.redo()&&history.encoded()==alternate&&history.preview().pos.size()==alternateCount&&history.preview().links.size()==alternateLinks,"redo restores exact native topology");
+    require(history.undo()&&history.adjust(LiftField::Height,1)&&!history.redo(),"new edit invalidates abandoned redo");
+    for(int i=0;i<40;i++)require(history.adjust(LiftField::Ballast,i%2?1:-1),"history capacity edits");
+    require(history.undoCount()==32,"bounded history stores only last 32");
+    for(int i=0;i<32;i++)require(history.undo(),"history capacity undo");
+    require(!history.undo()&&history.redoCount()==32,"bounded undo exhausted");
+    for(int i=0;i<32;i++)require(history.redo(),"history capacity redo");
+    require(!history.redo()&&history.undoCount()==32,"bounded redo exhausted");
+    std::cout<<"Workshop history: bounded 32-step undo/redo, invalid and no-op edits preserve redo, native previews restored.\n";
     std::cout<<"Workshop actual preview: starter "<<initialCount<<" particles / "<<initialActive<<" active / "<<initialLinks<<" links; high-stock authored "<<largeCount<<" / "<<largeActive<<" / "<<largeLinks<<". CPU staging plus contracts "<<std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count()<<" ms total (not solver timing).\n";
     std::cout<<"Constructed raised tray, independent guide removal, exact linked reopen, changed stock census and goal negatives passed.\n";
     std::cout<<"Liftworks authored save/reopen, exact linked geometry, delayed and held observation criteria, interrupted dwell, latched travel and strict variants passed.\n";

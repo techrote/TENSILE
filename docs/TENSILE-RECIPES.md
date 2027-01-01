@@ -110,3 +110,7 @@ Open `examples/tensile/liftworks-contained-b.tensile` in Workshop (reverse B->A 
 ### B stock material impact playground
 
 Open liftworks-material-b.tensile in Workshop. relay_stock 0 (default) is legacy rigid; 1 doubles density and adds compliance; 2 is compliant and brittle. Change the B stock material control, Apply, then unarmed manual K drops only B. The preset changes native material 7 without adding or removing stock or links. Brittle fracture is not a success shortcut: normal armed relay qualification still rejects broken links; use unscored Freeform for comparison. Reset restores the original linked finite inventory. The default field is omitted on save.
+
+#### Construction history
+
+In Liftworks Workshop, use Undo (Z) and Redo (Y) to move between the last 32 committed draft edits. Valid Open and Restore are reversible; saving copies is not a draft change. Failed Open and unchanged field edits do not discard a possible Redo. Apply launches a fresh production scene from the exact currently displayed recipe; Cancel leaves the previous live scene alone. Reopening the Workshop begins an independent history. History is not serialized into recipe files.
