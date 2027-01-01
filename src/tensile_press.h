@@ -25,6 +25,7 @@ struct LiftConstructionRecipe {
     int floorLayers=1; // support stock below the authored top floor plane
 };
 // Optional second physical drop module; mode 0 absent, 1 rest-linked, 2 isolated, 3 arrival-linked, 4 unscored forward playground, 5 unscored reverse playground.
+inline constexpr float liftRelayOffset=3.1f; // legacy B placement
 struct LiftRelayRecipe {
     int mode=0, width=17, height=10;
     uint32_t dwellTicks=25;
@@ -33,8 +34,8 @@ struct LiftRelayRecipe {
     float floorY=.50f;
     int stockProfile=0; // 0 legacy rigid, 1 compliant heavy, 2 brittle
     bool chute=false; // optional floor-to-shelf guides; never moves original stock
+    float offsetX=liftRelayOffset, shelfY=2.10f; // independent B placement, in metres
 };
-inline constexpr float liftRelayOffset=3.1f;
 struct RigRecipe {
     std::string name="Sling Press";
     Chamber kind=Chamber::Sling;

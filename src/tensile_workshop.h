@@ -11,7 +11,7 @@ namespace tensile {
 // GPU state mutation. The same validated recipe is used for preview and launch.
 enum class LiftField { Ballast, MinHeight, CentreHeight, MaxBallastHeight,
     MaxSpeed, Dwell, ShelfTravel, ShelfTicks, Width, Height, Depth,
-    Floor, GuardRows, GuardMask, Retainer, FloorLayers, RelayMode, RelayWidth, RelayHeight, RelayDwell, RelayDepth, RelayFloor, RelayGuardMask, RelayFloorLayers, RelayChute, RelayStock, Count };
+    Floor, GuardRows, GuardMask, Retainer, FloorLayers, RelayMode, RelayWidth, RelayHeight, RelayDwell, RelayDepth, RelayFloor, RelayGuardMask, RelayFloorLayers, RelayChute, RelayStock, RelayOffset, RelayShelfY, Count };
 
 inline RigRecipe liftWorkshopStarter(){
     auto q=counterweightRecipe(false,true);
@@ -129,11 +129,13 @@ public:
         case LiftField::RelayHeight:integer(next.liftRelay.height,2,12);break;
         case LiftField::RelayDwell:integer(next.liftRelay.dwellTicks,1,120,5);break;
         case LiftField::RelayDepth:integer(next.liftRelay.depth,5,21);break;
-        case LiftField::RelayFloor:decimal(next.liftRelay.floorY,20,115,5);break;
+        case LiftField::RelayFloor:decimal(next.liftRelay.floorY,20,std::min(115,int(std::floor((next.liftRelay.shelfY-.95f)*100.f+.001f))),5);break;
         case LiftField::RelayGuardMask:integer(next.liftRelay.guardMask,0,3);break;
         case LiftField::RelayFloorLayers:integer(next.liftRelay.floorLayers,1,4);break;
         case LiftField::RelayStock:integer(next.liftRelay.stockProfile,0,2);break;
         case LiftField::RelayChute:next.liftRelay.chute=direction>0;break;
+        case LiftField::RelayOffset:decimal(next.liftRelay.offsetX,250,600,20);break;
+        case LiftField::RelayShelfY:decimal(next.liftRelay.shelfY,std::max(190,int(std::ceil((next.liftRelay.floorY+.95f)*100.f-.001f))),265,10);break;
         default:return false;
         }
         return replace(next);

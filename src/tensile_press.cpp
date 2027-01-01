@@ -40,6 +40,9 @@ void validateLiftworks(const RigRecipe& q){
     require(relay.mode>=0&&relay.mode<=5&&relay.width>=5&&relay.width<=17&&relay.height>=2&&relay.height<=12&&relay.dwellTicks>=1&&relay.dwellTicks<=120,"Invalid relay construction or link");
     require(relay.depth>=5&&relay.depth<=21&&relay.guardMask>=0&&relay.guardMask<=3&&relay.floorLayers>=1&&relay.floorLayers<=4&&std::isfinite(relay.floorY)&&relay.floorY>=.20f&&relay.floorY<=1.15f,"Invalid relay receiver geometry");
     require(relay.stockProfile>=0&&relay.stockProfile<=2,"Invalid B stock material profile");
+    // Minimum spacing clears the entire A shelf sweep, not merely its initial pose.
+    // Elevation bounds retain guide, stock and shelf clearance in the existing world.
+    require(std::isfinite(relay.offsetX)&&relay.offsetX>=2.50f&&relay.offsetX<=6.f&&std::isfinite(relay.shelfY)&&relay.shelfY>=1.90f&&relay.shelfY<=2.65f&&relay.shelfY+0.00001f>=relay.floorY+.95f,"B module placement outside physical clearance");
     require(!q.name.empty()&&q.name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_ .")==std::string::npos,"Invalid Liftworks name");
 }
 void validate(const RigRecipe& q){
@@ -126,7 +129,7 @@ Scene buildCascade(int variant){
 Scene buildCounterweight(bool light,bool interlock,const LiftConstructionRecipe& c,const LiftRelayRecipe& relay){
  Scene s;s.boxMin={-2.5f,0,-1.0f};s.boxMax={2.5f,3.5f,1.0f};s.substeps=16;s.matCount=5;s.grips={{{-1.60f,1.43f,0}}}; 
   if(interlock){s.boxMax.x=5.2f;s.matCount=7;s.grips.push_back({{3.22f,2.10f,0}});}
-  if(interlock&&relay.mode){s.boxMax.x+=liftRelayOffset;s.matCount=8;s.grips.push_back({{3.22f+liftRelayOffset,2.10f,0}});}
+  if(interlock&&relay.mode){s.boxMax.x+=relay.offsetX;s.matCount=8;s.grips.push_back({{3.22f+relay.offsetX,relay.shelfY,0}});}
  constexpr int nx=81, ny=7,nz=21;constexpr float p=.044f,r=.022f,cy=1.50f;
  std::array<std::vector<Link>,64> g;std::vector<uint64_t> used;
  auto mat=[&](int i,float d,float st,float fr){s.mat[i].density=d;s.mat[i].linkStiffness=st;s.mat[i].friction=fr;s.mat[i].linkDamping=.08f;s.mat[i].linkBreak=0;};
@@ -180,26 +183,26 @@ Scene buildCounterweight(bool light,bool interlock,const LiftConstructionRecipe&
     // It has its own reinforced floor/guards. The source-4 receiver observation
     // is the only input to the optional source-5 actuator link.
     if(relay.mode){
-      const float dx=liftRelayOffset;
+      const float dx=relay.offsetX, dy=relay.shelfY-2.10f;
       mat(7,1.2f,1e10f,.08f);
       if(relay.stockProfile==1)mat(7,2.4f,6e4f,.18f);
       if(relay.stockProfile==2){mat(7,1.2f,6e4f,.08f);s.mat[7].linkBreak=.10f;}
-      block(relay.width,relay.height,relay.depth,dx+2.91f+(15-relay.width)*.5f*p,2.144f,-10*p+(21-relay.depth)*.5f*p,7,5);
+      block(relay.width,relay.height,relay.depth,dx+2.91f+(15-relay.width)*.5f*p,2.144f+dy,-10*p+(21-relay.depth)*.5f*p,7,5);
       for(int z=-11;z<=11;z++)for(int x=0;x<19;x++){
-        add(dx+2.82f+x*p,2.10f,z*p,6,heldBy(2));
+        add(dx+2.82f+x*p,relay.shelfY,z*p,6,heldBy(2));
         for(int l=0;l<relay.floorLayers;l++)add(dx+2.82f+x*p,relay.floorY-l*p,z*p,4,kFlagPinned);
       }
       // Optional vertical chute is pinned material below the moving shelf envelope.
-      // Stay a diameter plus margin below the shelf centres (2.10 m).
+      // Stay a diameter plus margin below the authored shelf centres.
       int rows=14;
-      if(relay.chute)while(relay.floorY+(rows+1)*p<=2.05f)++rows;
+      if(relay.chute)while(relay.floorY+(rows+1)*p<=2.05f+dy)++rows;
       for(int z=-11;z<=11;z++){
         for(int y=0;y<rows;y++){
           const float Y=.544f+y*p+(relay.floorY-.50f);
           if(relay.guardMask&1)add(dx+2.78f,Y,z*p,4,kFlagPinned);
           if(relay.guardMask&2)add(dx+3.656f,Y,z*p,4,kFlagPinned);
         }
-        for(int y=0;y<13;y++)add(dx+3.656f,2.19f+y*p,z*p,4,kFlagPinned);
+        for(int y=0;y<13;y++)add(dx+3.656f,2.19f+y*p+dy,z*p,4,kFlagPinned);
       }
       // Transverse walls sit one pitch outside the original floor and shelf width.
       // Leave side guard choice meaningful: an omitted x wall remains open.
@@ -320,6 +323,7 @@ RigRecipe loadRecipe(const std::filesystem::path& file){
             else if(key=="relay"){auto& r=q.liftRelay;ok=bool(row>>r.mode>>r.width>>r.height>>r.dwellTicks);}
             else if(key=="relay_geometry"){auto& r=q.liftRelay;ok=bool(row>>r.depth>>r.floorY>>r.guardMask>>r.floorLayers);}
             else if(key=="relay_stock")ok=bool(row>>q.liftRelay.stockProfile);
+            else if(key=="relay_placement")ok=bool(row>>q.liftRelay.offsetX>>q.liftRelay.shelfY);
             else if(key=="relay_chute"){int active=0;ok=bool(row>>active)&&(active==0||active==1);q.liftRelay.chute=active==1;}
             else fail("unsupported Liftworks field");
         }
@@ -344,7 +348,7 @@ RigRecipe loadRecipe(const std::filesystem::path& file){
         std::string extra;if(!ok||(row>>extra))fail("invalid field values");
     }
     require(header&&templ,"Recipe is missing version or template");
-    if(q.interlock){validateLiftworks(q);if(q.liftRelay.mode)q.boxMax.x=5.2f+liftRelayOffset;}else validate(q);return q;
+    if(q.interlock){validateLiftworks(q);if(q.liftRelay.mode)q.boxMax.x=5.2f+q.liftRelay.offsetX;}else validate(q);return q;
 }
 std::string encodeLiftworksRecipe(const RigRecipe& q){
     validateLiftworks(q);
@@ -364,6 +368,7 @@ std::string encodeLiftworksRecipe(const RigRecipe& q){
     if(r.depth!=21||r.floorY!=.50f||r.guardMask!=3||r.floorLayers!=3)out<<"relay_geometry "<<r.depth<<' '<<r.floorY<<' '<<r.guardMask<<' '<<r.floorLayers<<'\n';
     if(r.stockProfile)out<<"relay_stock "<<r.stockProfile<<'\n';
     if(r.chute)out<<"relay_chute 1\n";
+    if(r.offsetX!=liftRelayOffset||r.shelfY!=2.10f)out<<"relay_placement "<<r.offsetX<<' '<<r.shelfY<<'\n';
     return out.str();
 }
 uint32_t liftPlatenCount(const RigRecipe& q){
@@ -383,7 +388,7 @@ bool liftPlatenSettled(const RigRecipe& q,const Frame& f){
 uint32_t liftRelayCount(const RigRecipe& q){return q.interlock&&q.liftRelay.mode?uint32_t(q.liftRelay.width*q.liftRelay.height*q.liftRelay.depth):0;}
 bool liftRelayInReceiver(const RigRecipe& q,Vec3 p){
     const float floor=q.liftRelay.floorY;
-    return p.y>floor&&p.y<1.46f+(floor-.50f)&&p.x>2.70f+liftRelayOffset&&p.x<3.75f+liftRelayOffset&&std::abs(p.z)<.60f;
+    return p.y>floor&&p.y<1.46f+(floor-.50f)&&p.x>2.70f+q.liftRelay.offsetX&&p.x<3.75f+q.liftRelay.offsetX&&std::abs(p.z)<.60f;
 }
 bool liftRelaySettled(const RigRecipe& q,const Frame& f){
     const auto n=liftRelayCount(q);

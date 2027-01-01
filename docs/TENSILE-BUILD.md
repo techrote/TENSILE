@@ -146,3 +146,8 @@ B/Workshop now has twenty real editable fields. Set A→B relay to Linked for an
 ### G2 - Construction inspector
 
 Use B to open Workshop, change a construction field, then I/INSPECT to look through the native initial geometry in the larger front and plan sections. Sweep their planes with arrow taps or +/- controls, return with I/Esc, then Apply to launch the inspected recipe. Native Windows witness from repository root: `tensile-play --inspector-workshop-witness <fresh-output-folder>`. It captures compact/full native GDI renders, verifies staged or live state cannot be modified from the inspector, and applies the exact inspected native grain/link inventory. In CTest the witness is native-liftworks-inspector-workshop (GPU).
+
+
+### G3 - independently place and elevate the B module
+
+From Workshop B, edit B offset X and B shelf Y, inspect the true initial view, Apply and use K to drop B with the link disarmed. The B receiver is relocated with its module; the shelf changes actual falling height relative to that receiver. Test with `tensile-play --placement-workshop-witness <fresh-output-folder>` from repository root; CTest native-liftworks-placement-workshop. Actual CPU production contract and native hidden CUDA/GDI witness qualified (see journal). There is no foreground/manual play or full renderer FPS claim.
