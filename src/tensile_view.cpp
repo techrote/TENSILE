@@ -45,7 +45,7 @@ Layout layout(int w,int h) {
 bool contains(RECT r,int x,int y) {return x>=r.left&&x<r.right&&y>=r.top&&y<r.bottom;}
 using tensile::LiftField;
 struct WorkshopLayout {
-    RECT preview,open,save,restore,cancel,apply;
+    RECT preview,undo,redo,open,save,restore,cancel,apply;
     std::array<RECT,int(LiftField::Count)> rows,minus,plus;
 };
 RECT workshopButton(int w){return {w-164,5,w-18,32};}
@@ -60,17 +60,37 @@ WorkshopLayout workshopLayout(int w,int h){
         l.minus[i]={x+2,y+rowH-20,x+29,y+rowH-2};
         l.plus[i]={x+width-29,y+rowH-20,x+width-2,y+rowH-2};
     }
-    const int footer=h-38,bw=(w-2*margin-4*gap)/5;
+    const int footer=h-38,bw=(w-2*margin-6*gap)/7;
     auto b=[&](int i){return RECT{margin+i*(bw+gap),footer,margin+i*(bw+gap)+bw,h-8};};
-    l.open=b(0);l.save=b(1);l.restore=b(2);l.cancel=b(3);l.apply=b(4);
+    l.undo=b(0);l.redo=b(1);l.open=b(2);l.save=b(3);l.restore=b(4);l.cancel=b(5);l.apply=b(6);
     return l;
 }
+using tensile::LiftSection;
+struct InspectorLayout { RECT back,front,plan,zminus,zplus,yminus,yplus; };
+InspectorLayout inspectorLayout(int w,int h){
+    const int half=(h-60)/2;
+    return {{w-146,5,w-18,32},{18,42,w-18,42+half},{18,48+half,w-18,h-12},
+        {w-100,47,w-69,72},{w-61,47,w-30,72},
+        {w-100,53+half,w-69,78+half},{w-61,53+half,w-30,78+half}};
+}
+RECT inspectorButton(int w){return {w-146,5,w-18,24};}
 struct View {
     std::unique_ptr<tensile::SlingPress> game;
     tensile::RigRecipe authored=tensile::workshopRecipe();
     std::optional<tensile::LiftWorkshop> workshop;
     std::optional<tensile::RigRecipe> workshopStart;
-    bool workshopWasPaused=false;
+    bool workshopWasPaused=false,inspecting=false;
+    float frontZ=0,planY=0;
+    void openInspector(){
+        const auto& s=workshop->preview();
+        frontZ=tensile::sectionPlane(s,LiftSection::Front,0.f);
+        planY=tensile::sectionPlane(s,LiftSection::Plan,workshop->recipe().liftConstruction.floorY);
+        inspecting=true;
+    }
+    void moveSection(LiftSection axis,int d){
+        auto& v=axis==LiftSection::Front?frontZ:planY;
+        v=tensile::sectionPlane(workshop->preview(),axis,v+.01f*d);
+    }
     std::wstring workshopStatus;
     int selectedTab=0,cascadeMode=0;
     bool lightCounterweight=false;
@@ -143,7 +163,23 @@ struct View {
             if(save)saveWorkshopTo(path);else loadWorkshopFrom(path);
         }
     }
+    void stepWorkshopHistory(bool redo){
+        try{
+            const bool changed=redo?workshop->redo():workshop->undo();
+            workshopStatus=changed?L"Restored staged construction; live attempt untouched.":L"No further history in that direction.";
+        }catch(const std::exception& e){workshopError(e);}
+    }
     bool clickWorkshop(int x,int y,int w,int h,HWND hwnd){
+        if(inspecting){
+            const auto q=inspectorLayout(w,h);
+            if(contains(q.back,x,y))inspecting=false;
+            else if(contains(q.zminus,x,y))moveSection(LiftSection::Front,-1);
+            else if(contains(q.zplus,x,y))moveSection(LiftSection::Front,1);
+            else if(contains(q.yminus,x,y))moveSection(LiftSection::Plan,-1);
+            else if(contains(q.yplus,x,y))moveSection(LiftSection::Plan,1);
+            return true;
+        }
+        if(contains(inspectorButton(w),x,y)){openInspector();return true;}
         const auto l=workshopLayout(w,h);
         for(int i=0;i<int(LiftField::Count);++i){
             const int delta=contains(l.minus[i],x,y)?-1:contains(l.plus[i],x,y)?1:0;
@@ -155,10 +191,12 @@ struct View {
         }
         if(contains(l.cancel,x,y))cancelWorkshop();
         else if(contains(l.apply,x,y))applyWorkshop();
+        else if(contains(l.undo,x,y))stepWorkshopHistory(false);
+        else if(contains(l.redo,x,y))stepWorkshopHistory(true);
         else if(contains(l.open,x,y))workshopFile(hwnd,false);
         else if(contains(l.save,x,y))workshopFile(hwnd,true);
         else if(contains(l.restore,x,y)){
-            workshop->replace(*workshopStart);workshopStatus=L"Draft restored to its starting recipe.";
+            try{workshop->replace(*workshopStart);workshopStatus=L"Draft restored to its starting recipe."; }catch(const std::exception& e){workshopError(e);}
         }
         return true; // Never pass a workshop click into the live scene.
     }
@@ -236,8 +274,20 @@ struct View {
     void key(UINT k,bool press,bool repeat=false) {
         if(workshop){
             if(press&&!repeat){
-                if(k==VK_ESCAPE||k=='B')cancelWorkshop();
+                if(inspecting){
+                    if(k==VK_ESCAPE||k=='I'||k=='B')inspecting=false;
+                    else if(k==VK_LEFT)moveSection(LiftSection::Front,-1);
+                    else if(k==VK_RIGHT)moveSection(LiftSection::Front,1);
+                    else if(k==VK_DOWN)moveSection(LiftSection::Plan,-1);
+                    else if(k==VK_UP)moveSection(LiftSection::Plan,1);
+                    else if(k=='C')openInspector();
+                    return;
+                }
+                if(k=='I')openInspector();
+                else if(k==VK_ESCAPE||k=='B')cancelWorkshop();
                 else if(k==VK_RETURN)applyWorkshop();
+                else if(k=='Z')stepWorkshopHistory(false);
+                else if(k=='Y')stepWorkshopHistory(true);
             }
             return;
         }
@@ -291,6 +341,47 @@ struct View {
         }
         game->advance();
     }
+    void renderInspector(HDC dc,int w,int h){
+        const auto l=inspectorLayout(w,h);const auto& s=workshop->preview();
+        auto solid=[&](RECT r,COLORREF c){auto b=CreateSolidBrush(c);FillRect(dc,&r,b);DeleteObject(b);};
+        auto label=[&](RECT r,const std::wstring& t,COLORREF c,UINT a=DT_LEFT|DT_VCENTER){
+            SetTextColor(dc,c);DrawTextW(dc,t.c_str(),-1,&r,a|DT_SINGLELINE|DT_NOPREFIX|DT_END_ELLIPSIS);
+        };
+        auto button=[&](RECT r,const wchar_t* t){solid(r,RGB(42,70,76));label(r,t,pale,DT_CENTER|DT_VCENTER);};
+        solid({0,0,w,h},bg);SetBkMode(dc,TRANSPARENT);
+        HFONT f=CreateFontW(-15,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
+        auto old=SelectObject(dc,f);
+        label({18,5,w-150,32},L"CONSTRUCTION INSPECTOR / actual staged grains / C resets planes",pale);
+        button(l.back,L"BACK (I / Esc)");
+        HBRUSH brushes[kMaxMaterials]{};
+        for(int i=0;i<s.matCount;i++){auto c=s.mat[i].color;brushes[i]=CreateSolidBrush(RGB(c[0]*255,c[1]*255,c[2]*255));}
+        auto pane=[&](RECT r,LiftSection axis,float plane,RECT minus,RECT plus){
+            const bool front=axis==LiftSection::Front;
+            const float low=front?s.boxMin.y:s.boxMin.z,high=front?s.boxMax.y:s.boxMax.z;
+            solid(r,RGB(24,34,39));
+            const float scale=std::min((r.right-r.left-24)/(s.boxMax.x-s.boxMin.x),(r.bottom-r.top-60)/(high-low));
+            const float x0=(r.left+r.right-scale*(s.boxMin.x+s.boxMax.x))*.5f;
+            const float y0=(r.top+36+r.bottom-20+scale*(low+high))*.5f;
+            int clip=SaveDC(dc);IntersectClipRect(dc,r.left+5,r.top+34,r.right-5,r.bottom-20);
+            for(size_t i=0;i<s.pos.size();++i){
+                const auto a=s.pos[i];const float radius=tensile::sectionRadius(a,axis,plane);
+                if(radius<=0)continue;
+                const int x=int(x0+scale*a.x),y=int(y0-scale*(front?a.y:a.z)),rad=std::max(1,int(scale*radius+.5f));
+                RECT cell{x-rad,y-rad,x+rad+1,y+rad+1};
+                FillRect(dc,&cell,brushes[s.phase[i]&255u]);
+            }
+            RestoreDC(dc,clip);
+            auto n=tensile::sectionCount(s,axis,plane);std::wostringstream t;
+            t<<(front?L"FRONT X/Y | Z = ":L"PLAN X/Z | Y = ")<<std::fixed<<std::setprecision(2)<<plane<<L" m | "<<n.grains<<L" grains / "<<n.pinned<<L" pinned";
+            label({r.left+8,r.top+3,minus.left-5,r.top+31},t.str(),teal);
+            button(minus,L"-");button(plus,L"+");
+            label({r.left+8,r.bottom-20,r.right-6,r.bottom-2},front?L"Depth: left/right | 1 cm per step":L"Height: down/up | 1 cm per step",muted);
+        };
+        pane(l.front,LiftSection::Front,frontZ,l.zminus,l.zplus);
+        pane(l.plan,LiftSection::Plan,planY,l.yminus,l.yplus);
+        for(auto b:brushes)if(b)DeleteObject(b);
+        SelectObject(dc,old);DeleteObject(f);
+    }
     void renderWorkshop(HDC dc,int w,int h){
         const auto l=workshopLayout(w,h);
         const auto& q=workshop->recipe();const auto& scene=workshop->preview();
@@ -302,7 +393,7 @@ struct View {
         solid({0,0,w,h},bg);SetBkMode(dc,TRANSPARENT);
         HFONT f=CreateFontW(-15,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
         auto prior=SelectObject(dc,f);
-        label({18,3,w-18,24},L"LIFTWORKS WORKSHOP  /  native initial construction (not simulated)",pale);
+        label({18,3,w-150,24},L"LIFTWORKS WORKSHOP  /  native initial construction",pale);button(inspectorButton(w),L"INSPECT (I)",true);
         label({18,24,w-18,44},std::to_wstring(scene.pos.size())+L" grains  |  "+std::to_wstring(workshop->active())+L" unpinned  |  "+std::to_wstring(scene.links.size())+L" links  |  "+std::to_wstring(tensile::liftPlatenCount(q))+L" platen A  |  "+std::to_wstring(tensile::liftRelayCount(q))+L" platen B",teal);
         solid(l.preview,RGB(24,34,39));
         // The preview is the actual generated CPU scene, projected at its centre
@@ -336,11 +427,17 @@ struct View {
             button(l.minus[i],L"-");button(l.plus[i],L"+");
         }
         label({18,h-65,w-18,h-40},workshopStatus,muted);
-        button(l.open,L"OPEN");button(l.save,L"SAVE COPY");button(l.restore,L"RESTORE");button(l.cancel,L"CANCEL (Esc)");button(l.apply,L"APPLY & RUN",true);
+        auto historyButton=[&](RECT r,const std::wstring& title,size_t count){
+            if(count){button(r,title.c_str());}
+            else{solid(r,RGB(25,35,40));label(r,title,muted,DT_CENTER|DT_VCENTER);}
+        };
+        historyButton(l.undo,L"Undo Z ("+std::to_wstring(workshop->undoCount())+L")",workshop->undoCount());
+        historyButton(l.redo,L"Redo Y ("+std::to_wstring(workshop->redoCount())+L")",workshop->redoCount());
+        button(l.open,L"OPEN");button(l.save,L"SAVE COPY");button(l.restore,L"RESTORE");button(l.cancel,L"CANCEL");button(l.apply,L"APPLY",true);
         SelectObject(dc,prior);DeleteObject(f);
     }
     void render(HDC buf,int w,int h) {
-        if(workshop){renderWorkshop(buf,w,h);return;}
+        if(workshop){if(inspecting)renderInspector(buf,w,h);else renderWorkshop(buf,w,h);return;}
         auto solid=[&](RECT q,COLORREF c) {
             HBRUSH b=CreateSolidBrush(c); FillRect(buf,&q,b); DeleteObject(b);
         };
@@ -1305,6 +1402,67 @@ int materialWorkshopWitness(View& v,const std::filesystem::path& out){
     v.key('R',true);check(!v.game->frame().broken&&v.game->scene().pos.size()==total,"native reset restores finite original stock and links");
     return ok?0:1;
 }
+int inspectorWorkshopWitness(View& v,const std::filesystem::path& out){
+    std::filesystem::create_directories(out);bool ok=true;
+    auto check=[&](bool yes,const char* why){ok&=yes;std::printf("%s %s\n",yes?"PASS":"FAIL",why);std::fflush(stdout);};
+    const int w=704,h=491;const auto l=workshopLayout(w,h);const auto ui=inspectorLayout(w,h);
+    auto click=[&](RECT r){return v.clickUi((r.left+r.right)/2,(r.top+r.bottom)/2,w,h);};
+    const auto live=v.game->scene().pos.size(),liveLinks=v.game->scene().links.size();
+    if(!click(workshopButton(w))||!v.workshop)return 1;
+    check(click(l.plus[int(LiftField::RelayMode)])&&v.workshop->recipe().liftRelay.mode==1,"stage linked relay");
+    const auto draft=v.workshop->encoded();const auto count=v.workshop->preview().pos.size(),links=v.workshop->preview().links.size(),undo=v.workshop->undoCount();
+    check(click(inspectorButton(w))&&v.inspecting,"open inspector by mouse");
+    const float z=v.frontZ,y=v.planY;
+    check(tensile::sectionCount(v.workshop->preview(),LiftSection::Front,z).grains>0,"front has actual grain intersections");
+    check(tensile::sectionCount(v.workshop->preview(),LiftSection::Plan,y).grains>0,"plan has actual grain intersections");
+    check(v.capture(out/L"01-inspector-compact.bmp",w,h),"compact native capture");
+    auto front=tensile::sectionCount(v.workshop->preview(),LiftSection::Front,z);
+    bool different=false;
+    for(int i=0;i<200;i++){
+        v.key(VK_RIGHT,true);
+        const auto n=tensile::sectionCount(v.workshop->preview(),LiftSection::Front,v.frontZ);
+        if(n.grains!=front.grains||n.pinned!=front.pinned){different=true;break;}
+    }
+    auto side=tensile::sectionCount(v.workshop->preview(),LiftSection::Front,v.frontZ);
+    check(v.frontZ>z&&different,"depth moves through different actual grain section");
+    check(click(ui.yplus)&&v.planY>y,"click moves plan height");
+    v.key(VK_RETURN,true);v.key('Z',true);
+    check(v.inspecting&&v.workshop->encoded()==draft&&v.workshop->undoCount()==undo&&v.game->scene().pos.size()==live&&v.game->scene().links.size()==liveLinks,"inspector cannot apply or alter staged/history/live scene");
+    check(v.capture(out/L"02-inspector-full.bmp",1120,780),"full native capture");
+    v.key('C',true);check(v.frontZ==z&&v.planY==y,"reset planes");
+    v.key(VK_ESCAPE,true);check(v.workshop&&!v.inspecting&&v.workshop->encoded()==draft,"Escape returns to unchanged draft");
+    v.key('I',true);check(v.inspecting,"keyboard opens inspector");
+    check(click(ui.back)&&!v.inspecting&&v.workshop,"Back returns workshop");
+    check(click(l.apply)&&!v.workshop&&v.game->scene().pos.size()==count&&v.game->scene().links.size()==links,"Apply builds inspected actual native rig");
+    return ok?0:1;
+}
+int historyWorkshopWitness(View& v,const std::filesystem::path& out){
+    std::filesystem::create_directories(out);bool ok=true;
+    auto check=[&](bool yes,const char* why){ok&=yes;std::printf("%s %s\n",yes?"PASS":"FAIL",why);std::fflush(stdout);};
+    const int w=704,h=491;auto layout=workshopLayout(w,h);
+    auto click=[&](RECT r){return v.clickUi((r.left+r.right)/2,(r.top+r.bottom)/2,w,h);};
+    const auto live=v.game->scene().pos.size();const auto initial=tensile::encodeLiftworksRecipe(tensile::liftWorkshopStarter());
+    if(!click(workshopButton(w))||!v.workshop)return 1;
+    check(v.workshop->undoCount()==0&&v.workshop->redoCount()==0,"fresh history empty");
+    auto start=v.workshop->encoded();
+    check(click(layout.plus[int(LiftField::Width)])&&v.workshop->encoded()!=start,"edit staged width");
+    const auto width=v.workshop->encoded();const auto widthCount=v.workshop->preview().pos.size();
+    check(v.loadWorkshopFrom(L"examples/tensile/liftworks-material-b.tensile"),"open real saved recipe");
+    const auto loaded=v.workshop->encoded();const auto loadedCount=v.workshop->preview().pos.size(),loadedLinks=v.workshop->preview().links.size();
+    check(click(layout.undo)&&v.workshop->encoded()==width&&v.workshop->preview().pos.size()==widthCount,"mouse Undo rebuilds previous geometry");
+    v.key('Z',true);check(v.workshop->encoded()==start,"keyboard Undo reaches start");
+    v.key('Y',true);check(v.workshop->encoded()==width,"keyboard Redo");
+    check(click(layout.redo)&&v.workshop->encoded()==loaded&&v.workshop->preview().pos.size()==loadedCount&&v.workshop->preview().links.size()==loadedLinks,"mouse Redo rebuilds exact loaded topology");
+    check(click(layout.restore)&&v.workshop->encoded()==start,"Restore start recorded");
+    check(click(layout.undo)&&v.workshop->encoded()==loaded,"Undo restore");
+    const auto uc=v.workshop->undoCount(),rc=v.workshop->redoCount();
+    check(!v.loadWorkshopFrom(out/L"missing.tensile")&&v.workshop->undoCount()==uc&&v.workshop->redoCount()==rc,"failed open preserves histories");
+    check(v.capture(out/L"01-history.bmp",w,h),"history footer native capture");
+    check(v.game->scene().pos.size()==live,"staging never replaces live world");
+    check(click(layout.apply)&&!v.workshop&&v.game->scene().pos.size()==loadedCount&&v.game->scene().links.size()==loadedLinks,"Apply builds restored recipe in native runtime");
+    check(click(workshopButton(w))&&v.workshop->undoCount()==0&&v.workshop->redoCount()==0,"reopen starts fresh");
+    return ok?0:1;
+}
 int reverseWorkshopWitness(View& v,const std::filesystem::path& out){
     std::filesystem::create_directories(out);bool ok=true;
     auto check=[&](bool yes,const char* why){ok&=yes;std::printf("%s %s\n",yes?"PASS":"FAIL",why);std::fflush(stdout);};
@@ -1338,6 +1496,8 @@ int reverseWorkshopWitness(View& v,const std::filesystem::path& out){
 }
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     int argc=0; LPWSTR* argv=CommandLineToArgvW(GetCommandLineW(),&argc);
+    bool inspectorTesting=argc==3&&std::wstring(argv[1])==L"--inspector-workshop-witness";
+    bool historyTesting=argc==3&&std::wstring(argv[1])==L"--history-workshop-witness";
     bool materialTesting=argc==3&&std::wstring(argv[1])==L"--material-workshop-witness";
     bool chuteTesting=argc==3&&std::wstring(argv[1])==L"--chute-workshop-witness";
     bool geometryTesting=argc==3&&std::wstring(argv[1])==L"--geometry-workshop-witness";
@@ -1353,13 +1513,15 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     bool reboundTesting=argc==3&&std::wstring(argv[1])==L"--rebound-witness";
     bool recipeTesting=argc==4&&std::wstring(argv[1])==L"--recipe-witness";
     bool recipeLaunch=argc==3&&std::wstring(argv[1])==L"--recipe";
-    std::filesystem::path out=(materialTesting||chuteTesting||geometryTesting||reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||reboundTesting||cascadeTesting||counterweightTesting)?std::filesystem::path(argv[2]):recipeTesting?std::filesystem::path(argv[3]):std::filesystem::path();
+    std::filesystem::path out=(inspectorTesting||historyTesting||materialTesting||chuteTesting||geometryTesting||reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||reboundTesting||cascadeTesting||counterweightTesting)?std::filesystem::path(argv[2]):recipeTesting?std::filesystem::path(argv[3]):std::filesystem::path();
     std::filesystem::path rec=(recipeTesting||recipeLaunch)?std::filesystem::path(argv[2]):std::filesystem::path();
     LocalFree(argv);
-    if(materialTesting||chuteTesting||geometryTesting||reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||recipeTesting||reboundTesting||cascadeTesting||counterweightTesting) setFatalQuiet(true);
+    if(inspectorTesting||historyTesting||materialTesting||chuteTesting||geometryTesting||reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||recipeTesting||reboundTesting||cascadeTesting||counterweightTesting) setFatalQuiet(true);
     View v;
     if(recipeTesting||recipeLaunch)v.authored=tensile::loadRecipe(rec);
     v.selectTab(craneTesting?7:counterweightTesting?6:cascadeTesting?5:reboundTesting?4:recipeTesting||recipeLaunch?3:0);
+    if(inspectorTesting) return inspectorWorkshopWitness(v,out);
+    if(historyTesting) return historyWorkshopWitness(v,out);
     if(materialTesting) return materialWorkshopWitness(v,out);
     if(chuteTesting) return chuteWorkshopWitness(v,out);
     if(geometryTesting) return geometryWorkshopWitness(v,out);
@@ -1382,4 +1544,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     if(!hwnd) return 2;ShowWindow(hwnd,show);SetTimer(hwnd,1,12,nullptr);
     MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
     return int(msg.wParam);
-} catch(const std::exception& e) {if(wcsstr(GetCommandLineW(),L"--material-workshop-witness")||wcsstr(GetCommandLineW(),L"--chute-workshop-witness")||wcsstr(GetCommandLineW(),L"--geometry-workshop-witness")||wcsstr(GetCommandLineW(),L"--reverse-workshop-witness")||wcsstr(GetCommandLineW(),L"--freeform-workshop-witness")||wcsstr(GetCommandLineW(),L"--linked-relay-workshop-witness")||wcsstr(GetCommandLineW(),L"--workshop-witness")||wcsstr(GetCommandLineW(),L"--relay-witness")||wcsstr(GetCommandLineW(),L"--crane-witness")||wcsstr(GetCommandLineW(),L"--witness")||wcsstr(GetCommandLineW(),L"--recipe-witness")||wcsstr(GetCommandLineW(),L"--rebound-witness")||wcsstr(GetCommandLineW(),L"--cascade-witness")||wcsstr(GetCommandLineW(),L"--counterweight-witness"))std::fprintf(stderr,"%s\n",e.what());else MessageBoxA(nullptr,e.what(),"TENSILE startup error",MB_OK|MB_ICONERROR);return 3;}
+} catch(const std::exception& e) {if(wcsstr(GetCommandLineW(),L"--inspector-workshop-witness")||wcsstr(GetCommandLineW(),L"--history-workshop-witness")||wcsstr(GetCommandLineW(),L"--material-workshop-witness")||wcsstr(GetCommandLineW(),L"--chute-workshop-witness")||wcsstr(GetCommandLineW(),L"--geometry-workshop-witness")||wcsstr(GetCommandLineW(),L"--reverse-workshop-witness")||wcsstr(GetCommandLineW(),L"--freeform-workshop-witness")||wcsstr(GetCommandLineW(),L"--linked-relay-workshop-witness")||wcsstr(GetCommandLineW(),L"--workshop-witness")||wcsstr(GetCommandLineW(),L"--relay-witness")||wcsstr(GetCommandLineW(),L"--crane-witness")||wcsstr(GetCommandLineW(),L"--witness")||wcsstr(GetCommandLineW(),L"--recipe-witness")||wcsstr(GetCommandLineW(),L"--rebound-witness")||wcsstr(GetCommandLineW(),L"--cascade-witness")||wcsstr(GetCommandLineW(),L"--counterweight-witness"))std::fprintf(stderr,"%s\n",e.what());else MessageBoxA(nullptr,e.what(),"TENSILE startup error",MB_OK|MB_ICONERROR);return 3;}

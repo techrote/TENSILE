@@ -4,6 +4,7 @@
 #include <cmath>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 namespace tensile {
 // Construction is a separate initial recipe and CPU-native scene, never a live
@@ -22,16 +23,35 @@ inline RigRecipe liftWorkshopStarter(){
     return q;
 }
 
+enum class LiftSection { Front, Plan };
+inline float sectionPlane(const Scene& scene,LiftSection axis,float plane){
+    const auto low=axis==LiftSection::Front?scene.boxMin.z:scene.boxMin.y;
+    const auto high=axis==LiftSection::Front?scene.boxMax.z:scene.boxMax.y;
+    return std::clamp(plane,low,high);
+}
+inline float sectionRadius(const Vec4& p,LiftSection axis,float plane){
+    const float d=(axis==LiftSection::Front?p.z:p.y)-plane;
+    return d*d<p.w*p.w?std::sqrt(p.w*p.w-d*d):0.f;
+}
+struct SectionCount { size_t grains=0,pinned=0; };
+inline SectionCount sectionCount(const Scene& scene,LiftSection axis,float plane){
+    SectionCount count;
+    for(size_t i=0;i<scene.pos.size();++i)if(sectionRadius(scene.pos[i],axis,plane)>0){
+        ++count.grains;if(scene.phase[i]&kFlagPinned)++count.pinned;
+    }
+    return count;
+}
 class LiftWorkshop {
     RigRecipe q_;
     Scene preview_;
     size_t active_=0;
-public:
-    explicit LiftWorkshop(const RigRecipe& q){replace(q);}
-    const RigRecipe& recipe() const {return q_;}
-    const Scene& preview() const {return preview_;}
-    size_t active() const {return active_;}
-    void replace(const RigRecipe& q){
+    std::vector<RigRecipe> undo_,redo_;
+    static constexpr size_t historyLimit_=32;
+    static void push(std::vector<RigRecipe>& stack,RigRecipe q){
+        if(stack.size()==historyLimit_)stack.erase(stack.begin());
+        stack.push_back(std::move(q));
+    }
+    void write(const RigRecipe& q){
         if(!q.interlock||q.kind!=Chamber::Counterweight)
             throw std::runtime_error("Workshop only opens Liftworks construction recipes");
         // Encoder and native builder validate before replacing any previous draft.
@@ -40,6 +60,34 @@ public:
         size_t active=std::count_if(next.phase.begin(),next.phase.end(),
             [](uint32_t phase){return (phase&kFlagPinned)==0;});
         q_=q;q_.boxMax.x=next.boxMax.x;preview_=std::move(next);active_=active;
+    }
+public:
+    explicit LiftWorkshop(const RigRecipe& q){undo_.reserve(historyLimit_);redo_.reserve(historyLimit_);write(q);}
+    const RigRecipe& recipe() const {return q_;}
+    const Scene& preview() const {return preview_;}
+    size_t active() const {return active_;}
+    size_t undoCount() const {return undo_.size();}
+    size_t redoCount() const {return redo_.size();}
+    bool replace(const RigRecipe& q){
+        if(!q.interlock||q.kind!=Chamber::Counterweight)
+            throw std::runtime_error("Workshop only opens Liftworks construction recipes");
+        if(encodeLiftworksRecipe(q)==encoded())return false;
+        auto previous=q_;
+        write(q);
+        push(undo_,std::move(previous));redo_.clear();
+        return true;
+    }
+    bool undo(){
+        if(undo_.empty())return false;
+        auto previous=q_;
+        write(undo_.back());undo_.pop_back();push(redo_,std::move(previous));
+        return true;
+    }
+    bool redo(){
+        if(redo_.empty())return false;
+        auto previous=q_;
+        write(redo_.back());redo_.pop_back();push(undo_,std::move(previous));
+        return true;
     }
     std::string encoded() const {return encodeLiftworksRecipe(q_);}
     bool adjust(LiftField field,int direction){
@@ -88,9 +136,7 @@ public:
         case LiftField::RelayChute:next.liftRelay.chute=direction>0;break;
         default:return false;
         }
-        if(encodeLiftworksRecipe(next)==encoded())return false;
-        replace(next);
-        return true;
+        return replace(next);
     }
 };
 }
