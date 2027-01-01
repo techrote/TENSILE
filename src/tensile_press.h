@@ -31,6 +31,7 @@ struct LiftRelayRecipe {
     // Independent B construction, with defaults matching every existing relay.
     int depth=21, guardMask=3, floorLayers=3;
     float floorY=.50f;
+    bool chute=false; // optional floor-to-shelf guides; never moves original stock
 };
 inline constexpr float liftRelayOffset=3.1f;
 struct RigRecipe {

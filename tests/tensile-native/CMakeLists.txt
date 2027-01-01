@@ -71,3 +71,6 @@ set_tests_properties(native-liftworks-reverse-workshop PROPERTIES LABELS GPU)
 
 add_test(NAME native-liftworks-geometry-workshop COMMAND tensile-play --geometry-workshop-witness "${CMAKE_CURRENT_BINARY_DIR}/geometry-workshop-witness")
 set_tests_properties(native-liftworks-geometry-workshop PROPERTIES LABELS GPU WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+
+add_test(NAME native-liftworks-chute-workshop COMMAND tensile-play --chute-workshop-witness "${CMAKE_CURRENT_BINARY_DIR}/chute-workshop-witness")
+set_tests_properties(native-liftworks-chute-workshop PROPERTIES LABELS GPU WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../..")

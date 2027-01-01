@@ -366,6 +366,23 @@ int main(int argc,char** argv) try {
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay_geometry 21 .5 4 3\n");
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay_geometry 21 .5 3 0\n");
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay_geometry 21 .5 3 3\nrelay_geometry 21 .6 2 4\n");
+    auto contained=loadRecipe(exampleDir/"liftworks-contained-b.tensile");
+    require(contained.liftRelay.chute && contained.liftRelay.mode==5 && contained.liftRelay.guardMask==3,"editable chute starter");
+    LiftWorkshop chute(contained); auto enclosed=chute.preview(); const auto chuteRecipe=chute.encoded();
+    require(chute.adjust(LiftField::RelayChute,-1) && !chute.recipe().liftRelay.chute,"chute can be disabled");
+    const auto shortScene=chute.preview();
+    require(enclosed.pos.size()>shortScene.pos.size() && enclosed.links.size()==shortScene.links.size() && stock(enclosed,5)==stock(shortScene,5),"chute adds real fixed geometry, no extra cargo or links");
+    size_t pinCount=0;
+    for(size_t n=0;n<enclosed.pos.size();++n)if(enclosed.pos[n].x>5.2f && enclosed.pos[n].y>1.3661f && enclosed.pos[n].y<=2.0501f && enclosed.source[n]==0 && (enclosed.phase[n]&kFlagPinned))++pinCount;
+    require(pinCount>500,"chute extends physical walls into gap beneath shelf");
+    require(chute.adjust(LiftField::RelayChute,1) && chute.encoded()==chuteRecipe,"chute toggles roundtrip");
+    {std::ofstream out(file);out<<chuteRecipe;}
+    auto reopenedChute=loadRecipe(file);std::filesystem::remove(file);
+    require(reopenedChute.liftRelay.chute && encodeLiftworksRecipe(reopenedChute)==chuteRecipe,"chute persists in ordinary recipe");
+    require(!opened.liftRelay.chute,"historical asymmetric recipe remains open");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay_chute 2\n");
+    invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay_chute 1\nrelay_chute 0\n");
+    std::cout<<"Contained B: "<<enclosed.pos.size()<<" grains versus "<<shortScene.pos.size()<<" without tall chute; "<<pinCount<<" high guide pins.\n";
     std::cout<<"Independent B authored geometry: "<<openedScene.pos.size()<<" grains / "<<openedScene.links.size()<<" links; asymmetric stock, guard, backing, floor-relative receiver and strict roundtrip passed.\n";
     std::cout<<"Reverse freeform: native scene identity, armed B-arrival -> A, missing census/fracture/dwell negatives and save roundtrip passed.\n";
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\nrelay 6 17 10 25\n");

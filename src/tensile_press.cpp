@@ -186,13 +186,24 @@ Scene buildCounterweight(bool light,bool interlock,const LiftConstructionRecipe&
         add(dx+2.82f+x*p,2.10f,z*p,6,heldBy(2));
         for(int l=0;l<relay.floorLayers;l++)add(dx+2.82f+x*p,relay.floorY-l*p,z*p,4,kFlagPinned);
       }
+      // Optional vertical chute is pinned material below the moving shelf envelope.
+      // Stay a diameter plus margin below the shelf centres (2.10 m).
+      int rows=14;
+      if(relay.chute)while(relay.floorY+(rows+1)*p<=2.05f)++rows;
       for(int z=-11;z<=11;z++){
-        for(int y=0;y<14;y++){
+        for(int y=0;y<rows;y++){
           const float Y=.544f+y*p+(relay.floorY-.50f);
           if(relay.guardMask&1)add(dx+2.78f,Y,z*p,4,kFlagPinned);
           if(relay.guardMask&2)add(dx+3.656f,Y,z*p,4,kFlagPinned);
         }
         for(int y=0;y<13;y++)add(dx+3.656f,2.19f+y*p,z*p,4,kFlagPinned);
+      }
+      // Transverse walls sit one pitch outside the original floor and shelf width.
+      // Leave side guard choice meaningful: an omitted x wall remains open.
+      if(relay.chute)for(int x=0;x<19;x++)for(int y=0;y<rows;y++){
+        const float Y=relay.floorY+(y+1)*p;
+        add(dx+2.82f+x*p,Y,-12*p,4,kFlagPinned);
+        add(dx+2.82f+x*p,Y,12*p,4,kFlagPinned);
       }
     }
   }
@@ -305,6 +316,7 @@ RigRecipe loadRecipe(const std::filesystem::path& file){
             else if(key=="floor_layers")ok=bool(row>>q.liftConstruction.floorLayers);
             else if(key=="relay"){auto& r=q.liftRelay;ok=bool(row>>r.mode>>r.width>>r.height>>r.dwellTicks);}
             else if(key=="relay_geometry"){auto& r=q.liftRelay;ok=bool(row>>r.depth>>r.floorY>>r.guardMask>>r.floorLayers);}
+            else if(key=="relay_chute"){int active=0;ok=bool(row>>active)&&(active==0||active==1);q.liftRelay.chute=active==1;}
             else fail("unsupported Liftworks field");
         }
         else if(key=="bounds")ok=vec(q.boxMin)&&vec(q.boxMax);
@@ -346,6 +358,7 @@ std::string encodeLiftworksRecipe(const RigRecipe& q){
     const auto& r=q.liftRelay;
     if(r.mode||r.width!=17||r.height!=10||r.dwellTicks!=25)out<<"relay "<<r.mode<<' '<<r.width<<' '<<r.height<<' '<<r.dwellTicks<<'\n';
     if(r.depth!=21||r.floorY!=.50f||r.guardMask!=3||r.floorLayers!=3)out<<"relay_geometry "<<r.depth<<' '<<r.floorY<<' '<<r.guardMask<<' '<<r.floorLayers<<'\n';
+    if(r.chute)out<<"relay_chute 1\n";
     return out.str();
 }
 uint32_t liftPlatenCount(const RigRecipe& q){
