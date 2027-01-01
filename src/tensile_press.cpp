@@ -51,7 +51,8 @@ void validateReboundLayout(const RigRecipe& q){
     require(std::isfinite(c[0])&&std::isfinite(c[1])&&std::abs(c[0])<=3.5f&&std::abs(c[1])<=3.5f&&c[1]-c[0]>=2.30f,"Rebound bay centers overlap or exceed authored range");
     require(m[0]>=0&&m[0]<=63&&m[1]>=0&&m[1]<=63,"Rebound spring mask outside six columns");
     require(q.reboundLayout.couplerRows>=0&&q.reboundLayout.couplerRows<=255,"Rebound coupler mask outside eight rows");
-    require(q.reboundMode==3||(c==ReboundLayoutRecipe{}.centers&&m==ReboundLayoutRecipe{}.springMasks&&q.reboundLayout.couplerRows==0),"Only split Rebound is layout-editable");
+    require(std::isfinite(q.reboundLayout.springStiffness)&&q.reboundLayout.springStiffness>=100000.f&&q.reboundLayout.springStiffness<=1600000.f,"Rebound spring stiffness outside authored range");
+    require(q.reboundMode==3||(c==ReboundLayoutRecipe{}.centers&&m==ReboundLayoutRecipe{}.springMasks&&q.reboundLayout.couplerRows==0&&q.reboundLayout.springStiffness==400000.f),"Only split Rebound is layout-editable");
     require(!q.name.empty()&&q.name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_ .")==std::string::npos,"Invalid Rebound name");
 }
 void validate(const RigRecipe& q){
@@ -79,7 +80,7 @@ Scene buildRebound(const RigRecipe& q) {
  Scene s; s.boxMin={-2.0f,0,-1.1f};s.boxMax={2.2f,1.6f,1.1f};s.substeps=16;s.matCount=8;s.grips={{{-0.66f,.20f,0}}};
  std::array<std::vector<Link>,64> gs; std::vector<uint64_t> used; const float r=.022f,p=.044f;
  auto mat=[&](int i,float density,float stiff,float br,float fric){s.mat[i].density=density;s.mat[i].linkStiffness=stiff;s.mat[i].linkBreak=br;s.mat[i].friction=fric;s.mat[i].linkDamping=.006f;};
- mat(0,1,400000.f,0,.1f);mat(1,.65f,3e7f,0,.02f);mat(2,1,3e7f,0,.1f);mat(3,1,2e7f,0,.01f);mat(4,.4f,1.5e6f,.035f,.1f);mat(5,1,1e7f,0,.1f);mat(6,1,3e7f,0,.1f);mat(7,1,1.5e6f,0,.1f);
+ mat(0,1,q.reboundLayout.springStiffness,0,.1f);mat(1,.65f,3e7f,0,.02f);mat(2,1,3e7f,0,.1f);mat(3,1,2e7f,0,.01f);mat(4,.4f,1.5e6f,.035f,.1f);mat(5,1,1e7f,0,.1f);mat(6,1,3e7f,0,.1f);mat(7,1,1.5e6f,0,.1f);
  auto add=[&](float x,float y,float z,int m,uint32_t f=0,uint32_t source=0){uint32_t n=uint32_t(s.pos.size());s.pos.push_back({x,y,z,r});s.vel.push_back({});s.phase.push_back(makePhase(m,f,0));s.source.push_back(source);used.push_back(0);return n;};
  auto link=[&](int a,int b,int m){auto n=std::countr_zero(~(used[a]|used[b]));if(n>=64)throw std::runtime_error("group");used[a]|=1ull<<n;used[b]|=1ull<<n;auto A=s.pos[a],B=s.pos[b];gs[n].push_back({uint32_t(a),uint32_t(b),std::hypot(A.x-B.x,A.y-B.y,A.z-B.z),uint16_t(m)});};
  auto block=[&](int nx,int ny,int nz,float ox,float oy,float oz,int m,uint32_t f,uint32_t source,bool fixedTop=false){auto off=uint32_t(s.pos.size());
@@ -382,6 +383,7 @@ RigRecipe loadRecipe(const std::filesystem::path& file){
             if(key=="bay_centers")ok=bool(row>>q.reboundLayout.centers[0]>>q.reboundLayout.centers[1]);
             else if(key=="spring_masks")ok=bool(row>>q.reboundLayout.springMasks[0]>>q.reboundLayout.springMasks[1]);
             else if(key=="coupler_rows")ok=bool(row>>q.reboundLayout.couplerRows);
+            else if(key=="spring_stiffness")ok=bool(row>>q.reboundLayout.springStiffness);
             else fail("unsupported Rebound field");
         }
         else if(q.interlock){
@@ -432,6 +434,7 @@ std::string encodeReboundRecipe(const RigRecipe& q){
        <<"\nbay_centers "<<q.reboundLayout.centers[0]<<' '<<q.reboundLayout.centers[1]
        <<"\nspring_masks "<<q.reboundLayout.springMasks[0]<<' '<<q.reboundLayout.springMasks[1]<<'\n';
     if(q.reboundLayout.couplerRows)out<<"coupler_rows "<<q.reboundLayout.couplerRows<<'\n';
+    if(q.reboundLayout.springStiffness!=400000.f)out<<"spring_stiffness "<<q.reboundLayout.springStiffness<<'\n';
     return out.str();
 }
 float reboundBayCenter(const RigRecipe& q,unsigned bay){

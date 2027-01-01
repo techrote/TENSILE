@@ -20,6 +20,9 @@
 #include <vector>
 #include "tensile_press.h"
 #include "tensile_workshop.h"
+#include "tensile_first_repair.h"
+#include "tensile_relay_repair.h"
+#include "tensile_repair_guidance.h"
 #include "fatal.h"
 
 namespace {
@@ -44,17 +47,18 @@ Layout layout(int w,int h) {
 }
 bool contains(RECT r,int x,int y) {return x>=r.left&&x<r.right&&y>=r.top&&y<r.bottom;}
 using tensile::LiftField;
+using tensile::ReboundField;
 struct WorkshopLayout {
     RECT preview,undo,redo,open,save,restore,cancel,apply;
     std::array<RECT,int(LiftField::Count)> rows,minus,plus;
 };
 RECT workshopButton(int w){return {w-164,5,w-18,32};}
-WorkshopLayout workshopLayout(int w,int h){
+WorkshopLayout workshopLayout(int w,int h,int count=int(LiftField::Count)){
     WorkshopLayout l{};
-    const int gap=8, margin=18, rows=(int(LiftField::Count)+3)/4, controlsY=std::max(135,h-303-(rows-5)*44);
+    const int gap=8, margin=18, rows=(count+3)/4, controlsY=std::max(135,h-303-(rows-5)*44);
     l.preview={margin,46,w-margin,controlsY-7};
     const int width=(w-2*margin-3*gap)/4,rowH=(h-72-controlsY-(rows-1)*gap)/rows;
-    for(int i=0;i<int(LiftField::Count);i++){
+    for(int i=0;i<count;i++){
         int x=margin+(i%4)*(width+gap),y=controlsY+(i/4)*(rowH+gap);
         l.rows[i]={x,y,x+width,y+rowH};
         l.minus[i]={x+2,y+rowH-20,x+29,y+rowH-2};
@@ -79,12 +83,12 @@ struct View {
     tensile::RigRecipe authored=tensile::workshopRecipe();
     std::optional<tensile::LiftWorkshop> workshop;
     std::optional<tensile::RigRecipe> workshopStart;
-    bool workshopWasPaused=false,inspecting=false;
+    bool workshopWasPaused=false,inspecting=false,firstRepair=false,relayRepair=false;
     float frontZ=0,planY=0;
     void openInspector(){
         const auto& s=workshop->preview();
-        frontZ=tensile::sectionPlane(s,LiftSection::Front,0.f);
-        planY=tensile::sectionPlane(s,LiftSection::Plan,workshop->recipe().liftConstruction.floorY);
+        frontZ=tensile::sectionPlane(s,LiftSection::Front,workshop->isRebound()?workshop->recipe().reboundLayout.centers[0]:0.f);
+        planY=tensile::sectionPlane(s,LiftSection::Plan,workshop->isRebound()?.20f:workshop->recipe().liftConstruction.floorY);
         inspecting=true;
     }
     void moveSection(LiftSection axis,int d){
@@ -115,10 +119,11 @@ struct View {
     bool rebound() const {return game->chamber()==Chamber::Rebound;}
     void openWorkshop(){
         if(workshop) return;
-        auto q=game->recipe().interlock?game->recipe():
+        auto q=rebound()?(splitRebound()?game->recipe():tensile::reboundWorkshopStarter()):
+            game->recipe().interlock?game->recipe():
             authored.interlock?authored:tensile::liftWorkshopStarter();
         workshop.emplace(q);workshopStart=q;workshopWasPaused=paused;
-        stopInput();carry=0;workshopStatus=L"Draft only. Apply builds a fresh native rig; Cancel retains the current attempt.";
+        stopInput();carry=0;workshopStatus=relayRepair?L"Restore Relay wiring: click minus from Isolated to Linked. Keep both original platens. Apply.":firstRepair?L"Repair B: turn its six spring columns On, or use A>B in Copy spring layout. Apply.":L"Draft only. Apply builds a fresh native rig; Cancel retains the current attempt.";
     }
     void cancelWorkshop(){
         if(!workshop)return;
@@ -181,11 +186,19 @@ struct View {
             return true;
         }
         if(contains(inspectorButton(w),x,y)){openInspector();return true;}
-        const auto l=workshopLayout(w,h);
-        for(int i=0;i<int(LiftField::Count);++i){
+        const bool reb=workshop->isRebound();
+        const int count=reb?int(ReboundField::Count):int(LiftField::Count);
+        const auto l=workshopLayout(w,h,count);
+        for(int i=0;i<count;++i){
             const int delta=contains(l.minus[i],x,y)?-1:contains(l.plus[i],x,y)?1:0;
             if(delta){
-                try{workshopStatus=workshop->adjust(LiftField(i),delta)?L"Staged construction; inspect actual native start geometry before Apply.":L"Already at the valid authored limit.";}
+                try{
+                    const bool changed=reb?workshop->adjust(ReboundField(i),delta):workshop->adjust(LiftField(i),delta);
+                    workshopStatus=!changed?L"Already at the valid authored limit.":
+                        tensile::repairWorkshopCue(workshop->recipe(),firstRepair,relayRepair).apply?
+                        L"Repair staged. Apply builds a fresh rig; Cancel retains the live attempt.":
+                        L"Staged construction; inspect actual native start geometry before Apply.";
+                }
                 catch(const std::exception& e){workshopError(e);}
                 return true;
             }
@@ -201,7 +214,17 @@ struct View {
         }
         return true; // Never pass a workshop click into the live scene.
     }
+    void startFirstRepair(){
+        firstRepair=true;relayRepair=false;authored=tensile::firstRepairRecipe();selectTab(3);
+    }
+    void startRelayRepair(){
+        relayRepair=true;firstRepair=false;authored=tensile::relayRepairRecipe();selectTab(3);
+    }
+    bool firstRepairComplete() const{
+        return firstRepair&&splitRebound()&&tensile::firstRepairStatus(game->recipe(),game->frame(),game->draw(),game->lift()).stage==tensile::FirstRepairStage::Complete;
+    }
     void selectTab(int tab) {
+        if(tab!=3){firstRepair=false;relayRepair=false;}
         stopInput();game.reset();
         game=tab==7?std::make_unique<tensile::SlingPress>(Chamber::Crane):tab==6?std::make_unique<tensile::SlingPress>(tensile::counterweightRecipe(lightCounterweight,interlock)):tab==3?std::make_unique<tensile::SlingPress>(authored):tab==5?std::make_unique<tensile::SlingPress>(tensile::cascadeRecipe(cascadeMode)):tab==4?std::make_unique<tensile::SlingPress>(tensile::reboundRecipe(reboundMode)):std::make_unique<tensile::SlingPress>(Chamber(tab));
         selectedTab=tab;paused=false;carry=0;camera=rebound()&&game->recipe().reboundMode?0:tab>=6||counterweight()?1:2;liftSelected=false;zoom=1;handleVisible=liftVisible=false;
@@ -219,17 +242,29 @@ struct View {
         if(a<=limit&&b<=limit&&std::abs(a-b)<6.f) return liftSelected?1:0;
         return b<a?1:0;
     }
+    std::optional<tensile::RepairPrimaryCue> repairPrimaryCue() const {
+        if(firstRepair&&splitRebound())
+            return tensile::repairPrimary(tensile::firstRepairStatus(game->recipe(),game->frame(),game->draw(),game->lift()).stage);
+        if(relayRepair&&counterweight())
+            return tensile::repairPrimary(tensile::relayRepairStatus(game->recipe(),game->frame(),game->draw()));
+        return std::nullopt;
+    }
     bool primaryEnabled() const {
-        return paused||canDraw()||(crane()&&game->frame().result==Result::Missed)||(transfer()&&game->frame().result==Result::Missed&&game->frame().broken==0);
+        if(paused)return true;
+        if(auto cue=repairPrimaryCue())return cue->key!=0;
+        return firstRepairComplete()||canDraw()||(crane()&&game->frame().result==Result::Missed)||(transfer()&&game->frame().result==Result::Missed&&game->frame().broken==0);
     }
     const wchar_t* primaryLabel() const {
         if(paused) return L"RESUME (P)";
+        if(auto cue=repairPrimaryCue())return cue->label;
+        if(firstRepairComplete())return L"NEXT REPAIR (N)";
         if(canDraw()&&tensile::liftFreeform(game->recipe()))return game->frame().result==Result::Released?L"LINK ARMED":L"ARM LINK (SPACE)";
         if(canDraw()) return crane()?(game->craneRecovery()?(game->craneGrabbed()?L"RELEASE (SPACE)":L"CATCH (G)"):L"UNLATCH (SPACE)"):counterweight()?L"ASSESS (SPACE)":cascade()?L"ASSESS (SPACE)":rebound()?L"RELEASE (SPACE)":bridge()||transfer()?L"LOCK (SPACE)":L"OPEN RIB (SPACE)";
         if(crane()&&game->frame().result==Result::Missed) return L"RECOVER (U)";
         if(transfer()&&game->frame().result==Result::Missed&&game->frame().broken==0) return L"REOPEN (U)";
         if(game->frame().result==Result::Released) return rebound()?L"REBOUND...":L"SETTLING...";
-        if(game->frame().result==Result::Seated) return L"COMPLETE";
+        if(game->frame().result==Result::Seated&&relayRepair&&counterweight())return tensile::relayRepairStatus(game->recipe(),game->frame(),game->draw())==tensile::RelayRepairStage::Complete?L"LINE RESTORED":L"ATTEMPT ENDED";
+        if(game->frame().result==Result::Seated) return firstRepair&&splitRebound()&&tensile::firstRepairStatus(game->recipe(),game->frame(),game->draw(),game->lift()).stage!=tensile::FirstRepairStage::Complete?L"ATTEMPT ENDED":L"COMPLETE";
         return L"ATTEMPT ENDED";
     }
     bool clickUi(int x,int y,int w,int h,HWND hwnd=nullptr) {
@@ -243,7 +278,9 @@ struct View {
         for(int i=0;i<int(l.buttons.size());i++) if(contains(l.buttons[i],x,y)) {
             switch(UiAction(i)) {
             case UiAction::Primary:
-                if(primaryEnabled()) key(paused?'P':canDraw()?(crane()&&game->craneRecovery()&&!game->craneGrabbed()?'G':VK_SPACE):'U',true);
+                if(paused)key('P',true);
+                else if(auto cue=repairPrimaryCue()){if(cue->key)key(cue->key,true);}
+                else if(primaryEnabled())key(firstRepairComplete()?'N':canDraw()?(crane()&&game->craneRecovery()&&!game->craneGrabbed()?'G':VK_SPACE):'U',true);
                 break;
             case UiAction::Pause:key('P',true);break;
             case UiAction::View:key('C',true);break;
@@ -289,9 +326,16 @@ struct View {
                 else if(k==VK_RETURN)applyWorkshop();
                 else if(k=='Z')stepWorkshopHistory(false);
                 else if(k=='Y')stepWorkshopHistory(true);
+                else if(workshop->isRebound()&&(k==VK_LEFT||k==VK_RIGHT)){
+                    try{workshopStatus=workshop->translateReboundPair(k==VK_LEFT?-1:1)?
+                        L"Both banks shifted; coupling and clearance retained.":L"Pair at authored limit; neither bank moved.";}
+                    catch(const std::exception& e){workshopError(e);}
+                }
             }
             return;
         }
+        if(k=='H'&&press&&!repeat){startFirstRepair();return;}
+        if(k=='N'&&press&&!repeat){startRelayRepair();return;}
         if(k=='B'&&press&&!repeat){openWorkshop();return;}
         if(k==VK_UP||k=='W') {up=press;return;}
         if(k==VK_DOWN||k=='S') {down=press;return;}
@@ -390,8 +434,11 @@ struct View {
         SelectObject(dc,old);DeleteObject(f);
     }
     void renderWorkshop(HDC dc,int w,int h){
-        const auto l=workshopLayout(w,h);
+        const bool reb=workshop->isRebound();
+        const int count=reb?int(ReboundField::Count):int(LiftField::Count);
+        const auto l=workshopLayout(w,h,count);
         const auto& q=workshop->recipe();const auto& scene=workshop->preview();
+        const auto repairCue=tensile::repairWorkshopCue(q,firstRepair,relayRepair);
         auto solid=[&](RECT r,COLORREF color){auto brush=CreateSolidBrush(color);FillRect(dc,&r,brush);DeleteObject(brush);};
         auto label=[&](RECT r,const std::wstring& text,COLORREF c,UINT format=DT_LEFT|DT_VCENTER){
             SetTextColor(dc,c);DrawTextW(dc,text.c_str(),-1,&r,format|DT_SINGLELINE|DT_NOPREFIX|DT_END_ELLIPSIS);
@@ -400,20 +447,39 @@ struct View {
         solid({0,0,w,h},bg);SetBkMode(dc,TRANSPARENT);
         HFONT f=CreateFontW(-15,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
         auto prior=SelectObject(dc,f);
-        label({18,3,w-150,24},L"LIFTWORKS WORKSHOP  /  native initial construction",pale);button(inspectorButton(w),L"INSPECT (I)",true);
-        label({18,24,w-18,44},std::to_wstring(scene.pos.size())+L" grains  |  "+std::to_wstring(workshop->active())+L" unpinned  |  "+std::to_wstring(scene.links.size())+L" links  |  "+std::to_wstring(tensile::liftPlatenCount(q))+L" platen A  |  "+std::to_wstring(tensile::liftRelayCount(q))+L" platen B",teal);
+        label({18,3,w-150,24},reb?L"REBOUND WORKSHOP  /  LEFT/RIGHT shift pair":L"LIFTWORKS WORKSHOP  /  native initial construction",pale);button(inspectorButton(w),L"INSPECT (I)",true);
+        label({18,24,w-18,44},std::to_wstring(scene.pos.size())+L" grains  |  "+std::to_wstring(workshop->active())+L" unpinned  |  "+std::to_wstring(scene.links.size())+L" links  |  "+(reb?L"A/B 275 stock each, independent grips":std::to_wstring(tensile::liftPlatenCount(q))+L" platen A  |  "+std::to_wstring(tensile::liftRelayCount(q))+L" platen B"),teal);
         solid(l.preview,RGB(24,34,39));
         // The preview is the actual generated CPU scene, projected at its centre
         // slice, not a cartoon of what the editable values might represent.
+        const float low=reb?scene.boxMin.z:scene.boxMin.y,high=reb?scene.boxMax.z:scene.boxMax.y;
         const float scale=std::min((l.preview.right-l.preview.left-20)/(scene.boxMax.x-scene.boxMin.x),
-            (l.preview.bottom-l.preview.top-29)/(scene.boxMax.y-scene.boxMin.y));
+            (l.preview.bottom-l.preview.top-29)/(high-low));
         const float x0=(l.preview.left+l.preview.right-scale*(scene.boxMax.x+scene.boxMin.x))*.5f;
-        const float y0=float(l.preview.bottom-6);
+        const float y0=float(l.preview.bottom-6)+scale*low;
         HBRUSH brushes[kMaxMaterials]{};
         for(int i=0;i<scene.matCount;i++){auto c=scene.mat[i].color;brushes[i]=CreateSolidBrush(RGB(c[0]*255,c[1]*255,c[2]*255));}
+        if(reb){
+            // Show only actual enabled links intersecting the plan slice, behind grains.
+            const auto spring=CreatePen(PS_SOLID,1,RGB(75,170,155));
+            const auto cross=CreatePen(PS_SOLID,1,RGB(239,190,65));
+            auto priorPen=SelectObject(dc,spring);
+            const int clip=SaveDC(dc);IntersectClipRect(dc,l.preview.left,l.preview.top+23,l.preview.right,l.preview.bottom);
+            for(const auto& link:scene.links){
+                const bool coupled=tensile::reboundCouplerLink(scene,link);
+                if(link.material!=0&&!coupled)continue;
+                const auto a=scene.pos[link.a],b=scene.pos[link.b];
+                if(tensile::sectionRadius(a,LiftSection::Plan,.20f)<=0||tensile::sectionRadius(b,LiftSection::Plan,.20f)<=0)continue;
+                SelectObject(dc,coupled?cross:spring);
+                MoveToEx(dc,int(x0+scale*a.x),int(y0-scale*a.z),nullptr);
+                LineTo(dc,int(x0+scale*b.x),int(y0-scale*b.z));
+            }
+            RestoreDC(dc,clip);SelectObject(dc,priorPen);DeleteObject(spring);DeleteObject(cross);
+        }
         for(size_t i=0;i<scene.pos.size();i++){
-            auto a=scene.pos[i];if(std::abs(a.z)>.023f)continue;
-            int x=int(x0+scale*a.x),y=int(y0-scale*a.y),rad=std::max(1,int(scale*a.w+.5f));
+            auto a=scene.pos[i];const float radius=tensile::sectionRadius(a,reb?LiftSection::Plan:LiftSection::Front,reb?.20f:0.f);
+            if(reb?radius<=0:std::abs(a.z)>.023f)continue;
+            int x=int(x0+scale*a.x),y=int(y0-scale*(reb?a.z:a.y)),rad=std::max(1,int(scale*(reb?radius:a.w)+.5f));
             // The centre slice can be sub-pixel at compact widths. GDI's tiny
             // ellipse with a null pen may draw nothing; solid pixel cells keep
             // the generated slice legible without inventing geometry.
@@ -421,17 +487,40 @@ struct View {
             FillRect(dc,&cell,brushes[scene.phase[i]&255u]);
         }
         for(auto b:brushes)if(b)DeleteObject(b);
-        label({l.preview.left+7,l.preview.top+2,l.preview.right-5,l.preview.top+23},L"Centre slice: teal lever | amber payload | terracotta ballast / platen | green shelf",muted);
+        label({l.preview.left+7,l.preview.top+2,l.preview.right-5,l.preview.top+23},reb?L"Plan Y=.20 m: green springs | gold cross links | blue ram | amber stock":L"Centre slice: teal lever | amber payload | terracotta ballast / platen | green shelf",muted);
         const auto& a=q.liftSensor;const auto& c=q.liftConstruction;
         auto d=[](float v){std::wostringstream out;out<<std::fixed<<std::setprecision(2)<<v;return out.str();};
         const std::array<const wchar_t*,int(LiftField::Count)> names={L"Ballast",L"Min payload Y (m)",L"Centre payload Y (m)",L"Max ballast Y (m)",L"Max speed (m/s)",L"Dwell (ticks)",L"Shelf travel (m)",L"Shelf duration (ticks)",L"Platen width",L"Platen height",L"Platen depth",L"Catch floor (m)",L"Guard rows",L"Side guards",L"Upper retainer",L"Floor layers",L"Relay wiring",L"B width",L"B height",L"Relay dwell (ticks)",L"B depth",L"B catch floor (m)",L"B side guards",L"B floor layers",L"B tall chute",L"B stock material",L"B offset X (m)",L"B shelf Y (m)"};
         const wchar_t* guards[]={L"None",L"Left",L"Right",L"Both"};
         const wchar_t* relayModes[]={L"Absent",L"Linked",L"Isolated",L"Arrival",L"Freeform",L"Reverse (B->A)"};
         const std::array<std::wstring,int(LiftField::Count)> values={q.lightCounterweight?L"Light":L"Dense",d(a.payloadMinY),d(a.payloadCenterY),d(a.ballastMaxY),d(a.maxSpeed),std::to_wstring(a.dwellTicks),d(a.shelfDistance),std::to_wstring(a.shelfTicks),std::to_wstring(c.platenShape[0]),std::to_wstring(c.platenShape[1]),std::to_wstring(c.platenShape[2]),d(c.floorY),std::to_wstring(c.guardRows),guards[c.guardMask],c.retainer?L"On":L"Off",std::to_wstring(c.floorLayers),relayModes[q.liftRelay.mode],std::to_wstring(q.liftRelay.width),std::to_wstring(q.liftRelay.height),std::to_wstring(q.liftRelay.dwellTicks),std::to_wstring(q.liftRelay.depth),d(q.liftRelay.floorY),guards[q.liftRelay.guardMask],std::to_wstring(q.liftRelay.floorLayers),q.liftRelay.chute?L"On":L"Off",q.liftRelay.stockProfile==0?L"Rigid":q.liftRelay.stockProfile==1?L"Heavy soft":L"Brittle",d(q.liftRelay.offsetX),d(q.liftRelay.shelfY)};
-        for(int i=0;i<int(LiftField::Count);i++){
-            auto r=l.rows[i];solid(r,RGB(29,40,46));label({r.left+4,r.top,r.right-4,r.bottom-20},names[i],muted);
-            label({r.left+32,r.bottom-20,r.right-32,r.bottom-2},values[i],pale,DT_CENTER|DT_VCENTER);
-            button(l.minus[i],L"-");button(l.plus[i],L"+");
+        for(int i=0;i<count;i++){
+            std::wstring name=names[i],value=values[i];
+            if(reb){
+                const auto& v=q.reboundLayout;
+                if(i==int(ReboundField::CenterA)||i==int(ReboundField::CenterB)){
+                    name=i==0?L"A centre Z (m)":L"B centre Z (m)";value=d(v.centers[i]);
+                }else if(i==int(ReboundField::Stiffness)){
+                    name=L"Spring stiffness (k)";value=d(v.springStiffness/1000.f);
+                }else if(i<int(ReboundField::Coupler1)){
+                    const int k=i-int(ReboundField::A1);
+                    name=(k<6?L"A spring ":L"B spring ")+std::to_wstring(k%6+1);
+                    value=(v.springMasks[k/6]&(1<<(k%6)))?L"On":L"Off";
+                }else if(i==int(ReboundField::CopySprings)){
+                    name=L"Copy spring layout";value=v.springMasks[0]==v.springMasks[1]?L"Matched":L"Different";
+                }else{
+                    const int k=i-int(ReboundField::Coupler1);
+                    name=L"Cross row "+std::to_wstring(k+1);
+                    value=(v.couplerRows&(1<<k))?L"On":L"Off";
+                }
+            }
+            auto r=l.rows[i];const bool suggested=repairCue.field==i;
+            solid(r,suggested?RGB(77,63,35):RGB(29,40,46));
+            label({r.left+4,r.top,r.right-4,r.bottom-20},name,suggested?amber:muted);
+            label({r.left+32,r.bottom-20,r.right-32,r.bottom-2},value,pale,DT_CENTER|DT_VCENTER);
+            const bool copy=reb&&i==int(ReboundField::CopySprings);
+            button(l.minus[i],copy?L"B>A":L"-",suggested&&repairCue.delta<0);
+            button(l.plus[i],copy?L"A>B":L"+",suggested&&repairCue.delta>0);
         }
         label({18,h-65,w-18,h-40},workshopStatus,muted);
         auto historyButton=[&](RECT r,const std::wstring& title,size_t count){
@@ -440,7 +529,7 @@ struct View {
         };
         historyButton(l.undo,L"Undo Z ("+std::to_wstring(workshop->undoCount())+L")",workshop->undoCount());
         historyButton(l.redo,L"Redo Y ("+std::to_wstring(workshop->redoCount())+L")",workshop->redoCount());
-        button(l.open,L"OPEN");button(l.save,L"SAVE COPY");button(l.restore,L"RESTORE");button(l.cancel,L"CANCEL");button(l.apply,L"APPLY",true);
+        button(l.open,L"OPEN");button(l.save,L"SAVE COPY");button(l.restore,L"RESTORE");button(l.cancel,L"CANCEL");button(l.apply,L"APPLY",repairCue.apply||(!firstRepair&&!relayRepair));
         SelectObject(dc,prior);DeleteObject(f);
     }
     void render(HDC buf,int w,int h) {
@@ -705,7 +794,38 @@ struct View {
             if(cascadeMode>=3&&f.result!=Result::Torn){advice=L"Relay: watch the primary and secondary nets fracture in sequence. M compares rig."; status=f.result==Result::Seated?(cascadeMode==4?L"PRIMARY HOLDS / RELAY IDLE":L"RELAY / RECOVERY COMPLETE"):f.secondarySeamBroken?L"SECONDARY FRACTURE":f.primarySeamBroken?L"PRIMARY FRACTURE":L"RELAY / PRIMARY HELD";}
             if(f.result==Result::Torn){status=L"COLLATERAL NET DAMAGE";advice=L"Unexpected fracture outside sacrificial seam. Retry.";}
         }
-        COLORREF result=f.result==Result::Seated?teal:(f.result==Result::Torn||f.result==Result::Missed?RGB(244,120,78):amber);
+        bool firstRepairFailed=false;
+        if(firstRepair&&splitRebound()){
+            using tensile::FirstRepairStage;
+            const auto repair=tensile::firstRepairStatus(recipe,f,game->draw(),game->lift());
+            firstRepairFailed=repair.stage==FirstRepairStage::Retry;
+            switch(repair.stage){
+            case FirstRepairStage::Repair: status=L"JOB 1 / RESTORE B'S SIX SPRINGS";advice=L"Fix Springs opens Workshop; use highlighted control, then Apply.";break;
+            case FirstRepairStage::Preload:status=L"JOB 2 / LOAD BOTH REPAIRED BANKS";advice=L"Hold E to 65% A, D to 85% B. Release keys; let rings settle.";break;
+            case FirstRepairStage::Release:status=L"JOB 3 / RECOVER BOTH STOCKS";advice=L"Space releases both. Goal: 275 pieces in each catcher at rest.";break;
+            case FirstRepairStage::Settling:status=L"RECOVERY IN PROGRESS";advice=L"Watch actual caught stock and rest dwell; release alone is not a win.";break;
+            case FirstRepairStage::Retry:status=L"REPAIR NOT QUALIFIED";advice=L"R retries this construction; B edits it; H starts the broken rig again.";break;
+            case FirstRepairStage::Complete:status=L"REPAIR COMPLETE / BOTH CATCHERS FILLED";advice=L"550 original pieces recovered. N starts the relay repair; H restarts this one.";break;
+            }
+        }
+        if(relayRepair&&counterweight()){
+            using S=tensile::RelayRepairStage;
+            const auto stage=tensile::relayRepairStatus(recipe,f,game->draw());
+            firstRepairFailed=stage==S::Retry;
+            switch(stage){
+            case S::Wire:status=L"RELAY REPAIR / RECONNECT THE FACTORY LINE";advice=L"Fix Wiring opens Workshop: reconnect Linked and retain original A/B stock.";break;
+            case S::Lower:status=L"RELAY REPAIR / RELEASE THE BALLAST SUPPORT";advice=L"Hold S to lower support fully (100%); wait for payload to rise and settle.";break;
+            case S::Assess:status=L"RELAY REPAIR / START THE AUTOMATIC SEQUENCE";advice=L"Space assesses the lift; A must rest before it can command B.";break;
+            case S::LiftWait:status=L"WAITING FOR THE NATIVE LIFT SENSOR";advice=L"Full lift and rest condition must hold for A to release.";break;
+            case S::ATravel:status=L"A DESCENDING / B STILL LOCKED";advice=L"All 2,280 original A particles must reach the lower receiver and rest.";break;
+            case S::ADwell:status=L"A AT REST / RELAY DWELL";advice=L"B moves only after the real A rest condition persists.";break;
+            case S::BTravel:status=L"B RELEASED BY A / DESCENDING";advice=L"All 3,570 original B particles must reach the lower receiver and rest.";break;
+            case S::FinalDwell:status=L"BOTH STOCKS AT REST / FINAL DWELL";advice=L"Wait for the existing complete native acceptance.";break;
+            case S::Retry:status=L"FACTORY LINE NOT QUALIFIED";advice=L"R retries the construction, B edits it, N restores its broken start.";break;
+            case S::Complete:status=L"FACTORY LINE RESTORED / BOTH PLATENS SEATED";advice=L"5,850 original particles recovered by the linked sequence. H or N to replay.";break;
+            }
+        }
+        COLORREF result=firstRepairFailed?RGB(244,120,78):f.result==Result::Seated?teal:(f.result==Result::Torn||f.result==Result::Missed?RGB(244,120,78):amber);
         auto button=[&](RECT r,const wchar_t* text,bool enabled=true,bool active=false) {
             const bool hot=enabled&&contains(r,pointer.x,pointer.y);
             solid(r,active?RGB(34,97,93):hot?RGB(57,80,88):enabled?RGB(42,57,64):RGB(30,39,44));
@@ -719,7 +839,7 @@ struct View {
         button(workshopButton(w),L"WORKSHOP (B)");
         static constexpr const wchar_t* tabNames[]={L"1  Sling",L"2  Bridge",L"3  Transfer",L"4  Authored",L"5  Rebound",L"6  Cascade",L"7  Balance",L"8  Gantry"};
         for(int i=0;i<8;i++) button(l.tabs[i],tabNames[i],true,selectedTab==i);
-        label(18,75,crane()?L"A/D trolley, W/S hoist or drag. Space release. U recover missed load; G catch.":counterweight()?(tensile::liftFreeform(recipe)?L"W/S support; J drop A; K drop B. Space arms link; R reset.":selectedTab==3?L"Drag support down or W/S. M: compare ballast in this authored rig. Space: assess.":L"Drag support down or W/S. M: dense/light and Interlock variants. Space: assess."):cascade()?L"A/D light gate; E/Q dense gate. Tab W/S. M: fresh rig. Space: assess.":rebound()?(splitRebound()?(selectedTab==3?L"Drag either ring. Tab picks W/S; Q/E A, A/D B. Space releases both; 5 built-ins.":L"Drag either ring. Tab picks W/S; Q/E A, A/D B. Space releases both. M next."):L"Drag left or S preload; W ease. Space releases. M: compare / separate preload."):transfer()?L"Drag the rings; A/D lift, E/Q lower. Tab selects W/S. Shift fine."
+        label(18,75,relayRepair&&counterweight()?L"RELAY REPAIR | B repair wiring, S lower support, Space assess, N restart, H spring repair.":firstRepair&&splitRebound()?L"FIRST REPAIR | B build, E preload A, D preload B, Space release, H restart, tabs explore.":crane()?L"A/D trolley, W/S hoist or drag. Space release. U recover missed load; G catch.":counterweight()?(tensile::liftFreeform(recipe)?L"W/S support; J drop A; K drop B. Space arms link; R reset.":selectedTab==3?L"Drag support down or W/S. M: compare ballast in this authored rig. Space: assess.":L"Drag support down or W/S. M: dense/light and Interlock variants. Space: assess."):cascade()?L"A/D light gate; E/Q dense gate. Tab W/S. M: fresh rig. Space: assess.":rebound()?(splitRebound()?(selectedTab==3?L"Drag either ring. Tab picks W/S; Q/E A, A/D B. Space releases both; 5 built-ins.":L"Drag either ring. Tab picks W/S; Q/E A, A/D B. Space releases both. M next."):L"Drag left or S preload; W ease. Space releases. M: compare / separate preload."):transfer()?L"Drag the rings; A/D lift, E/Q lower. Tab selects W/S. Shift fine."
                     :bridge()?L"Drag teal ring right; W/S or arrows. Orange links form the seam. Shift fine."
                                :L"Drag teal ring down; W/S or arrows. Shift fine. Wheel zoom.",muted);
         solid({0,hudTop,w,h},RGB(23,31,37));
@@ -821,10 +941,9 @@ LRESULT CALLBACK handle(HWND hwnd,UINT message,WPARAM wp,LPARAM lp) {
                 POINT p{};GetCursorPos(&p);ScreenToClient(hwnd,&p);
                 RECT r{};GetClientRect(hwnd,&r);auto l=layout(r.right,r.bottom);
                 bool clickable=v->hitGrip(p.x,p.y)>=0||contains(workshopButton(r.right),p.x,p.y);
-                if(v->workshop){const auto wl=workshopLayout(r.right,r.bottom);
+                if(v->workshop){const int count=v->workshop->isRebound()?int(ReboundField::Count):int(LiftField::Count);const auto wl=workshopLayout(r.right,r.bottom,count);
                     clickable=contains(wl.open,p.x,p.y)||contains(wl.save,p.x,p.y)||contains(wl.restore,p.x,p.y)||contains(wl.cancel,p.x,p.y)||contains(wl.apply,p.x,p.y);
-                    for(auto b:wl.minus)clickable|=contains(b,p.x,p.y);
-                    for(auto b:wl.plus)clickable|=contains(b,p.x,p.y);
+                    for(int i=0;i<count;++i)clickable|=contains(wl.minus[i],p.x,p.y)||contains(wl.plus[i],p.x,p.y);
                     SetCursor(LoadCursorW(nullptr,MAKEINTRESOURCEW(clickable?32649:32512)));return TRUE;
                 }
                 for(auto b:l.tabs) clickable|=contains(b,p.x,p.y);
@@ -1672,8 +1791,62 @@ int reverseWorkshopWitness(View& v,const std::filesystem::path& out){
     v.key('R',true);f=v.game->frame();check(!f.interlockTripped&&!f.relayTripped&&!f.interlockLow&&!f.relayLow,"reverse reset");
     return ok?0:1;
 }
+int reboundWorkshopWitness(View& v,const std::filesystem::path& out,bool stagedOnly=false){
+    std::filesystem::create_directories(out);
+    bool ok=true;int checks=0;auto check=[&](bool good,const char* name){++checks;ok&=good;std::printf("%s %s\n",good?"PASS":"FAIL",name);};
+    const int w=704,h=491;
+    auto click=[&](RECT b){return v.clickUi((b.left+b.right)/2,(b.top+b.bottom)/2,w,h);};
+    auto l=workshopLayout(w,h,int(ReboundField::Count));
+    std::vector<ParticleSample> before;std::vector<uint32_t> oldMask;
+    if(stagedOnly){
+        // Same production workshop renderer/handlers, deliberately without creating a native Sim.
+        v.workshop.emplace(tensile::reboundWorkshopStarter());v.workshopStart=v.workshop->recipe();
+        check(v.workshop->isRebound()&&v.workshop->preview().links.size()==49366,"CPU staging initial workshop");
+    }else{
+        click(layout(w,h).tabs[4]);
+        before=v.game->particles();oldMask=v.game->brokenMask();
+        check(click(workshopButton(w))&&v.workshop&&v.workshop->isRebound(),"open normal Rebound workshop");
+    }
+    if(!v.workshop)return 1;
+    check(v.capture(out/L"01-rebound-workshop.bmp",w,h),"ordinary plan preview capture");
+    const auto base=v.workshop->encoded();
+    click(l.plus[int(ReboundField::CenterA)]);
+    check(v.workshop->encoded()==base&&v.workshop->undoCount()==0,"overlap edit refused");
+    click(l.minus[int(ReboundField::CenterA)]);click(l.plus[int(ReboundField::CenterB)]);
+    click(l.minus[int(ReboundField::A2)]);click(l.minus[int(ReboundField::B5)]);
+    click(l.plus[int(ReboundField::Coupler5)]);click(l.plus[int(ReboundField::Stiffness)]);
+    check(v.workshop->preview().pos.size()==7920&&v.workshop->preview().links.size()==49352&&v.workshop->preview().mat[0].linkStiffness==500000.f,"actual changed graph and stiffness via buttons");
+    const auto staged=v.workshop->encoded();
+    check(v.capture(out/L"02-rebound-edited.bmp",w,h),"edited plan preview with actual spring/cross links");
+    v.key('Z',true);check(v.workshop->preview().mat[0].linkStiffness==400000.f,"undo physical material");
+    v.key('Y',true);check(v.workshop->encoded()==staged,"redo exact edited recipe");
+    click(inspectorButton(w));check(v.inspecting&&v.capture(out/L"03-rebound-sections.bmp",w,h),"inspect real native view slices");
+    v.key('I',true);check(!v.inspecting&&v.workshop->encoded()==staged,"return to retained draft");
+    auto path=out/L"edited-rebound.tensile";std::filesystem::remove(path);
+    check(v.saveWorkshopTo(path)&&!v.saveWorkshopTo(path),"save copy refuses overwrite");
+    if(stagedOnly){
+        click(l.restore);check(v.workshop->encoded()==base,"restore exact initial staged graph");
+        check(v.loadWorkshopFrom(path)&&v.workshop->encoded()==staged,"reopen saved staged graph through real handler");
+        std::printf("Rebound graphical CPU staging %s %d checks\n",ok?"PASS":"FAIL",checks);return ok?0:1;
+    }
+    click(l.cancel);
+    const auto& current=v.game->particles();
+    check(!v.workshop&&v.selectedTab==4&&v.game->brokenMask()==oldMask&&before.size()==current.size()&&
+        std::equal(before.begin(),before.end(),current.begin(),[](const auto& a,const auto& b){
+            return a.id==b.id&&a.position.x==b.position.x&&a.position.y==b.position.y&&a.position.z==b.position.z;
+        }),"cancel leaves original live geometry unchanged");
+    click(workshopButton(w));check(v.loadWorkshopFrom(path)&&v.workshop->encoded()==staged,"reopen saved split draft");
+    click(l.apply);check(!v.workshop&&v.selectedTab==3&&v.splitRebound()&&v.game->scene().pos.size()==7920&&v.game->scene().links.size()==49352&&tensile::encodeReboundRecipe(v.game->recipe())==staged,"apply exact authored native graph");
+    check(v.capture(out/L"04-rebound-applied.bmp",w,h),"native applied scene capture");
+    v.game->setDraw(.4f);v.game->setLift(.2f);for(int tick=0;tick<15;++tick)v.step();
+    check(v.game->draw()>0&&v.game->lift()>0&&v.game->stats().badParticles==0,"ordinary independent native grip actuation");
+    v.key('R',true);check(v.game->draw()==0.f&&v.game->lift()==0.f&&tensile::encodeReboundRecipe(v.game->recipe())==staged,"reset exact authored split configuration");
+    std::printf("Rebound graphical workshop %s %d checks\n",ok?"PASS":"FAIL",checks);return ok?0:1;
+}
 int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     int argc=0; LPWSTR* argv=CommandLineToArgvW(GetCommandLineW(),&argc);
+    bool reboundStagedTesting=argc==3&&std::wstring(argv[1])==L"--rebound-staged-witness";
+    bool reboundWorkshopTesting=argc==3&&std::wstring(argv[1])==L"--rebound-workshop-witness";
     bool placementTesting=argc==3&&std::wstring(argv[1])==L"--placement-workshop-witness";
     bool inspectorTesting=argc==3&&std::wstring(argv[1])==L"--inspector-workshop-witness";
     bool historyTesting=argc==3&&std::wstring(argv[1])==L"--history-workshop-witness";
@@ -1694,13 +1867,16 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     bool reboundTesting=argc==3&&std::wstring(argv[1])==L"--rebound-witness";
     bool recipeTesting=argc==4&&std::wstring(argv[1])==L"--recipe-witness";
     bool recipeLaunch=argc==3&&std::wstring(argv[1])==L"--recipe";
-    std::filesystem::path out=(splitReboundTesting||twinReboundTesting||placementTesting||inspectorTesting||historyTesting||materialTesting||chuteTesting||geometryTesting||reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||reboundTesting||cascadeTesting||counterweightTesting)?std::filesystem::path(argv[2]):recipeTesting?std::filesystem::path(argv[3]):std::filesystem::path();
+    std::filesystem::path out=(reboundStagedTesting||reboundWorkshopTesting||splitReboundTesting||twinReboundTesting||placementTesting||inspectorTesting||historyTesting||materialTesting||chuteTesting||geometryTesting||reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||reboundTesting||cascadeTesting||counterweightTesting)?std::filesystem::path(argv[2]):recipeTesting?std::filesystem::path(argv[3]):std::filesystem::path();
     std::filesystem::path rec=(recipeTesting||recipeLaunch)?std::filesystem::path(argv[2]):std::filesystem::path();
     LocalFree(argv);
-    if(splitReboundTesting||twinReboundTesting||placementTesting||inspectorTesting||historyTesting||materialTesting||chuteTesting||geometryTesting||reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||recipeTesting||reboundTesting||cascadeTesting||counterweightTesting) setFatalQuiet(true);
+    if(reboundStagedTesting||reboundWorkshopTesting||splitReboundTesting||twinReboundTesting||placementTesting||inspectorTesting||historyTesting||materialTesting||chuteTesting||geometryTesting||reverseTesting||freeformTesting||linkedRelayTesting||workshopTesting||relayTesting||craneTesting||testing||recipeTesting||reboundTesting||cascadeTesting||counterweightTesting) setFatalQuiet(true);
     View v;
+    if(reboundStagedTesting) return reboundWorkshopWitness(v,out,true);
     if(recipeTesting||recipeLaunch)v.authored=tensile::loadRecipe(rec);
-    v.selectTab(craneTesting?7:counterweightTesting?6:cascadeTesting?5:reboundTesting?4:recipeTesting||recipeLaunch?3:0);
+    if(argc==1)v.startFirstRepair();
+    else v.selectTab(craneTesting?7:counterweightTesting?6:cascadeTesting?5:reboundTesting?4:recipeTesting||recipeLaunch?3:0);
+    if(reboundWorkshopTesting) return reboundWorkshopWitness(v,out);
     if(placementTesting) return placementWorkshopWitness(v,out);
     if(inspectorTesting) return inspectorWorkshopWitness(v,out);
     if(historyTesting) return historyWorkshopWitness(v,out);
@@ -1728,4 +1904,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE,PWSTR,int show) try {
     if(!hwnd) return 2;ShowWindow(hwnd,show);SetTimer(hwnd,1,12,nullptr);
     MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}
     return int(msg.wParam);
-} catch(const std::exception& e) {if(wcsstr(GetCommandLineW(),L"--split-rebound-witness")||wcsstr(GetCommandLineW(),L"--twin-rebound-witness")||wcsstr(GetCommandLineW(),L"--placement-workshop-witness")||wcsstr(GetCommandLineW(),L"--inspector-workshop-witness")||wcsstr(GetCommandLineW(),L"--history-workshop-witness")||wcsstr(GetCommandLineW(),L"--material-workshop-witness")||wcsstr(GetCommandLineW(),L"--chute-workshop-witness")||wcsstr(GetCommandLineW(),L"--geometry-workshop-witness")||wcsstr(GetCommandLineW(),L"--reverse-workshop-witness")||wcsstr(GetCommandLineW(),L"--freeform-workshop-witness")||wcsstr(GetCommandLineW(),L"--linked-relay-workshop-witness")||wcsstr(GetCommandLineW(),L"--workshop-witness")||wcsstr(GetCommandLineW(),L"--relay-witness")||wcsstr(GetCommandLineW(),L"--crane-witness")||wcsstr(GetCommandLineW(),L"--witness")||wcsstr(GetCommandLineW(),L"--recipe-witness")||wcsstr(GetCommandLineW(),L"--rebound-witness")||wcsstr(GetCommandLineW(),L"--cascade-witness")||wcsstr(GetCommandLineW(),L"--counterweight-witness"))std::fprintf(stderr,"%s\n",e.what());else MessageBoxA(nullptr,e.what(),"TENSILE startup error",MB_OK|MB_ICONERROR);return 3;}
+} catch(const std::exception& e) {if(wcsstr(GetCommandLineW(),L"--rebound-staged-witness")||wcsstr(GetCommandLineW(),L"--rebound-workshop-witness")||wcsstr(GetCommandLineW(),L"--split-rebound-witness")||wcsstr(GetCommandLineW(),L"--twin-rebound-witness")||wcsstr(GetCommandLineW(),L"--placement-workshop-witness")||wcsstr(GetCommandLineW(),L"--inspector-workshop-witness")||wcsstr(GetCommandLineW(),L"--history-workshop-witness")||wcsstr(GetCommandLineW(),L"--material-workshop-witness")||wcsstr(GetCommandLineW(),L"--chute-workshop-witness")||wcsstr(GetCommandLineW(),L"--geometry-workshop-witness")||wcsstr(GetCommandLineW(),L"--reverse-workshop-witness")||wcsstr(GetCommandLineW(),L"--freeform-workshop-witness")||wcsstr(GetCommandLineW(),L"--linked-relay-workshop-witness")||wcsstr(GetCommandLineW(),L"--workshop-witness")||wcsstr(GetCommandLineW(),L"--relay-witness")||wcsstr(GetCommandLineW(),L"--crane-witness")||wcsstr(GetCommandLineW(),L"--witness")||wcsstr(GetCommandLineW(),L"--recipe-witness")||wcsstr(GetCommandLineW(),L"--rebound-witness")||wcsstr(GetCommandLineW(),L"--cascade-witness")||wcsstr(GetCommandLineW(),L"--counterweight-witness"))std::fprintf(stderr,"%s\n",e.what());else MessageBoxA(nullptr,e.what(),"TENSILE startup error",MB_OK|MB_ICONERROR);return 3;}

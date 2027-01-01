@@ -1,0 +1,8 @@
+# An optional spring-material study. A is the only actuated bank.
+tensile 1
+template rebound
+name Rebound Workshop - Stiff Spring Bank
+bay_centers -1.15 1.15
+spring_masks 63 0
+coupler_rows 255
+spring_stiffness 800000

@@ -298,6 +298,29 @@ int main(int argc,char** argv) try {
     bool rejectedCoupledShared=false;try{auto shared=reboundRecipe(1);shared.reboundLayout.couplerRows=1;(void)buildRigScene(shared);}catch(const std::runtime_error&){rejectedCoupledShared=true;}
     require(rejectedCoupledShared,"cannot silently connect retained shared fixture");
     std::cout<<"Rebound cross-bank coupler: matched 49,318 local links, +8 alternating or +16 full crossed native movable-ram links, canonical open and strict controls.\n";
+    { // Material authoring is isolated from geometry, topology and score.
+    const auto soft=loadRecipe(exampleDir/"rebound-elastic-soft.tensile");
+    const auto stiff=loadRecipe(exampleDir/"rebound-elastic-stiff.tensile");
+    for(const auto& q:{soft,stiff}){
+        sceneContract(q,550,1008);
+        const auto s=buildRigScene(q);
+        require(q.reboundLayout.springStiffness==s.mat[0].linkStiffness&&s.mat[0].linkStiffness!=fullCouplerScene.mat[0].linkStiffness,"authored spring material applied");
+        require(s.pos.size()==fullCouplerScene.pos.size()&&s.links.size()==fullCouplerScene.links.size()&&s.phase==fullCouplerScene.phase&&s.source==fullCouplerScene.source&&s.groupStart==fullCouplerScene.groupStart,"material variant preserves stock and topology");
+        for(size_t i=0;i<s.pos.size();++i){const auto a=s.pos[i],b=fullCouplerScene.pos[i];require(a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w,"material variant unchanged positions");}
+        for(size_t i=0;i<s.links.size();++i){const auto a=s.links[i],b=fullCouplerScene.links[i];require(a.a==b.a&&a.b==b.b&&a.rest==b.rest&&a.material==b.material&&a.weaker==b.weaker,"material variant unchanged physical bonds");}
+        for(int i=1;i<s.matCount;++i)require(s.mat[i].linkStiffness==fullCouplerScene.mat[i].linkStiffness&&s.mat[i].linkBreak==fullCouplerScene.mat[i].linkBreak,"other stock material unchanged");
+        const auto encoded=encodeReboundRecipe(q);
+        {std::ofstream f(bad);f<<encoded;require(bool(f),"write material recipe");}
+        require(encodeReboundRecipe(loadRecipe(bad))==encoded,"material recipe round trip");std::filesystem::remove(bad);
+    }
+    require(soft.reboundLayout.springStiffness==200000.f&&stiff.reboundLayout.springStiffness==800000.f,"distinct soft/stiff authored materials");
+    require(encodeReboundRecipe(fullCoupler).find("spring_stiffness")==std::string::npos,"old default canonical syntax");
+    for(const auto* field:{"spring_stiffness 0","spring_stiffness -1","spring_stiffness 99999","spring_stiffness 1600001","spring_stiffness nan","spring_stiffness 800000 junk","spring_stiffness 200000\nspring_stiffness 800000"})
+        invalidRecipe(bad,std::string("tensile 1\ntemplate rebound\n")+field+"\n");
+    bool rejectedSharedMaterial=false;try{auto shared=reboundRecipe(1);shared.reboundLayout.springStiffness=200000.f;(void)buildRigScene(shared);}catch(const std::runtime_error&){rejectedSharedMaterial=true;}
+    require(rejectedSharedMaterial,"legacy shared fixture cannot change its retained material");
+    std::cout<<"Rebound authored spring material: soft/stiff physical stiffness, exact topology and stock, roundtrip and rejected invalid controls.\n";
+    }
     invalidRecipe(bad,"tensile 2\ntemplate sling\n");
     invalidRecipe(bad,"tensile 1\ntemplate unknown\n");
     invalidRecipe(bad,"tensile 1\ntemplate sling\nsubsteps 0\n");
@@ -327,6 +350,56 @@ int main(int argc,char** argv) try {
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\nfloor_layers 5\n");
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\nretainer 1\nretainer 0\n");
     invalidRecipe(bad,"tensile 1\ntemplate workshop\nretainer 1\n");
+    // The graphical Rebound workshop uses the real native builder, including each
+    // independently selectable native spring column and cross pair.
+    LiftWorkshop reboundEdit(reboundWorkshopStarter());
+    const auto rebBase=reboundEdit.encoded();
+    const auto rebInitial=reboundEdit.preview();
+    require(reboundEdit.isRebound()&&rebInitial.pos.size()==7920&&rebInitial.links.size()==49366,"split Rebound workshop initial graph");
+    require(!reboundEdit.adjust(ReboundField::CenterA,1)&&!reboundEdit.adjust(ReboundField::CenterB,-1)&&reboundEdit.undoCount()==0,"reject overlap without history");
+    require(reboundEdit.adjust(ReboundField::CenterA,-1)&&reboundEdit.adjust(ReboundField::CenterB,1),"independent bay positions");
+    require(reboundEdit.preview().grips[0].center.z==reboundEdit.recipe().reboundLayout.centers[0]&&reboundEdit.preview().grips[1].center.z==reboundEdit.recipe().reboundLayout.centers[1],"staged native grip placements");
+    require(reboundEdit.adjust(ReboundField::A2,-1)&&reboundEdit.preview().links.size()==49358,"remove exactly eight real A restoring links");
+    require(reboundEdit.adjust(ReboundField::B5,-1)&&reboundEdit.preview().links.size()==49350,"remove independently eight real B restoring links");
+    require(reboundEdit.adjust(ReboundField::Coupler3,1)&&reboundEdit.preview().links.size()==49352,"add one crossed native pair");
+    require(reboundEdit.adjust(ReboundField::Stiffness,1)&&reboundEdit.preview().mat[0].linkStiffness==500000.f&&reboundEdit.preview().links.size()==49352,"material edit preserves topology");
+    const auto rebEdit=reboundEdit.encoded();
+    const auto rebPreview=reboundEdit.preview();
+    require(rebPreview.phase==rebInitial.phase&&rebPreview.source==rebInitial.source&&reboundEdit.active()==size_t(std::count_if(rebPreview.phase.begin(),rebPreview.phase.end(),[](auto p){return !(p&kFlagPinned);})),"all original identities and pin bits retained");
+    require(reboundEdit.undo()&&reboundEdit.preview().mat[0].linkStiffness==400000.f&&reboundEdit.redoCount()==1,"undo independent stiffness");
+    require(!reboundEdit.adjust(ReboundField::Coupler3,1)&&!reboundEdit.adjust(LiftField::Width,1)&&reboundEdit.redoCount()==1,"no-op and wrong workshop field preserve redo");
+    bool rebWrong=false;try{reboundEdit.replace(liftWorkshopStarter());}catch(const std::runtime_error&){rebWrong=true;}
+    require(rebWrong&&reboundEdit.redoCount()==1,"cross-family open refused without history mutation");
+    require(reboundEdit.redo()&&reboundEdit.encoded()==rebEdit,"redo exact staged authored recipe");
+    {std::ofstream f(bad);f<<rebEdit;require(bool(f),"save Rebound workshop recipe");}
+    LiftWorkshop rebLoaded(loadRecipe(bad));std::filesystem::remove(bad);
+    require(rebLoaded.encoded()==rebEdit&&rebLoaded.preview().phase==rebPreview.phase&&rebLoaded.preview().source==rebPreview.source,"reopen preserves native identities");
+    require(rebLoaded.preview().pos.size()==rebPreview.pos.size()&&rebLoaded.preview().links.size()==rebPreview.links.size(),"reopen counts exact");
+    for(size_t i=0;i<rebPreview.pos.size();++i){auto a=rebPreview.pos[i],b=rebLoaded.preview().pos[i];require(a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w,"reopened Rebound preview positions");}
+    for(size_t i=0;i<rebPreview.links.size();++i){auto a=rebPreview.links[i],b=rebLoaded.preview().links[i];require(a.a==b.a&&a.b==b.b&&a.material==b.material&&a.rest==b.rest,"reopened Rebound native links");}
+    // Match banks in a single history transaction, retaining all other authored fields.
+    const auto preCopy=reboundEdit.encoded();
+    const auto preCopyUndo=reboundEdit.undoCount();
+    const auto maskA=reboundEdit.recipe().reboundLayout.springMasks[0];
+    const auto maskB=reboundEdit.recipe().reboundLayout.springMasks[1];
+    require(maskA!=maskB&&reboundEdit.adjust(ReboundField::CopySprings,1),"A to B copies selected physical columns");
+    const auto copied=reboundEdit.recipe();const auto copyScene=reboundEdit.preview();
+    require(copied.reboundLayout.springMasks[0]==maskA&&copied.reboundLayout.springMasks[1]==maskA&&reboundEdit.undoCount()==preCopyUndo+1,"atomic A to B history");
+    require(copyScene.source==rebPreview.source&&copyScene.phase==rebPreview.phase&&copyScene.links.size()==rebPreview.links.size()&&copied.reboundLayout.couplerRows==rebLoaded.recipe().reboundLayout.couplerRows,"copy retains finite stock and link count");
+    auto expected=rebLoaded.recipe();expected.reboundLayout.springMasks[1]=maskA;
+    require(reboundEdit.encoded()==encodeReboundRecipe(expected),"copy changes only destination mask");
+    auto expectedScene=buildRigScene(expected);
+    for(size_t i=0;i<copyScene.links.size();++i){auto a=copyScene.links[i],b=expectedScene.links[i];require(a.a==b.a&&a.b==b.b&&a.rest==b.rest&&a.material==b.material,"copied real native endpoints");}
+    require(!reboundEdit.adjust(ReboundField::CopySprings,1)&&reboundEdit.undoCount()==preCopyUndo+1,"matched copy is no-op");
+    require(reboundEdit.undo()&&reboundEdit.encoded()==preCopy&&reboundEdit.redoCount()==1,"one undo restores asymmetric graph");
+    require(reboundEdit.redo()&&reboundEdit.encoded()==encodeReboundRecipe(expected),"one redo restores copy");
+    require(reboundEdit.undo()&&reboundEdit.adjust(ReboundField::CopySprings,-1),"B to A copies in opposite direction");
+    expected=rebLoaded.recipe();expected.reboundLayout.springMasks[0]=maskB;
+    require(reboundEdit.encoded()==encodeReboundRecipe(expected)&&reboundEdit.redoCount()==0,"reverse copy forks history only once");
+    require(!reboundEdit.adjust(ReboundField::CopySprings,0),"invalid copy direction refused");
+    std::cout<<"Rebound spring-layout copy: real endpoint match, two directions, atomic history, no-op and stock retained.\n";
+    require(reboundEdit.replace(reboundWorkshopStarter())&&reboundEdit.encoded()==rebBase&&reboundEdit.preview().links.size()==49366,"restore exact split fixture");
+    std::cout<<"Rebound graphical construction model: 7920 grains, 49366 -> 49352 real links, exact positions and identities, undo/redo and validated save/reopen.\n";
     // Actual model used by the graphical workshop: independent staged recipe,
     // exact native preview, physically changed stock and unchanged previous draft
     // on invalid open. No GPU solver is called by staging.
