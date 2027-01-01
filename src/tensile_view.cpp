@@ -22,6 +22,7 @@
 #include "tensile_workshop.h"
 #include "tensile_first_repair.h"
 #include "tensile_relay_repair.h"
+#include "tensile_repair_guidance.h"
 #include "fatal.h"
 
 namespace {
@@ -191,7 +192,13 @@ struct View {
         for(int i=0;i<count;++i){
             const int delta=contains(l.minus[i],x,y)?-1:contains(l.plus[i],x,y)?1:0;
             if(delta){
-                try{workshopStatus=(reb?workshop->adjust(ReboundField(i),delta):workshop->adjust(LiftField(i),delta))?L"Staged construction; inspect actual native start geometry before Apply.":L"Already at the valid authored limit.";}
+                try{
+                    const bool changed=reb?workshop->adjust(ReboundField(i),delta):workshop->adjust(LiftField(i),delta);
+                    workshopStatus=!changed?L"Already at the valid authored limit.":
+                        tensile::repairWorkshopCue(workshop->recipe(),firstRepair,relayRepair).apply?
+                        L"Repair staged. Apply builds a fresh rig; Cancel retains the live attempt.":
+                        L"Staged construction; inspect actual native start geometry before Apply.";
+                }
                 catch(const std::exception& e){workshopError(e);}
                 return true;
             }
@@ -235,11 +242,21 @@ struct View {
         if(a<=limit&&b<=limit&&std::abs(a-b)<6.f) return liftSelected?1:0;
         return b<a?1:0;
     }
+    std::optional<tensile::RepairPrimaryCue> repairPrimaryCue() const {
+        if(firstRepair&&splitRebound())
+            return tensile::repairPrimary(tensile::firstRepairStatus(game->recipe(),game->frame(),game->draw(),game->lift()).stage);
+        if(relayRepair&&counterweight())
+            return tensile::repairPrimary(tensile::relayRepairStatus(game->recipe(),game->frame(),game->draw()));
+        return std::nullopt;
+    }
     bool primaryEnabled() const {
-        return paused||firstRepairComplete()||canDraw()||(crane()&&game->frame().result==Result::Missed)||(transfer()&&game->frame().result==Result::Missed&&game->frame().broken==0);
+        if(paused)return true;
+        if(auto cue=repairPrimaryCue())return cue->key!=0;
+        return firstRepairComplete()||canDraw()||(crane()&&game->frame().result==Result::Missed)||(transfer()&&game->frame().result==Result::Missed&&game->frame().broken==0);
     }
     const wchar_t* primaryLabel() const {
         if(paused) return L"RESUME (P)";
+        if(auto cue=repairPrimaryCue())return cue->label;
         if(firstRepairComplete())return L"NEXT REPAIR (N)";
         if(canDraw()&&tensile::liftFreeform(game->recipe()))return game->frame().result==Result::Released?L"LINK ARMED":L"ARM LINK (SPACE)";
         if(canDraw()) return crane()?(game->craneRecovery()?(game->craneGrabbed()?L"RELEASE (SPACE)":L"CATCH (G)"):L"UNLATCH (SPACE)"):counterweight()?L"ASSESS (SPACE)":cascade()?L"ASSESS (SPACE)":rebound()?L"RELEASE (SPACE)":bridge()||transfer()?L"LOCK (SPACE)":L"OPEN RIB (SPACE)";
@@ -261,7 +278,9 @@ struct View {
         for(int i=0;i<int(l.buttons.size());i++) if(contains(l.buttons[i],x,y)) {
             switch(UiAction(i)) {
             case UiAction::Primary:
-                if(primaryEnabled()) key(paused?'P':firstRepairComplete()?'N':canDraw()?(crane()&&game->craneRecovery()&&!game->craneGrabbed()?'G':VK_SPACE):'U',true);
+                if(paused)key('P',true);
+                else if(auto cue=repairPrimaryCue()){if(cue->key)key(cue->key,true);}
+                else if(primaryEnabled())key(firstRepairComplete()?'N':canDraw()?(crane()&&game->craneRecovery()&&!game->craneGrabbed()?'G':VK_SPACE):'U',true);
                 break;
             case UiAction::Pause:key('P',true);break;
             case UiAction::View:key('C',true);break;
@@ -419,6 +438,7 @@ struct View {
         const int count=reb?int(ReboundField::Count):int(LiftField::Count);
         const auto l=workshopLayout(w,h,count);
         const auto& q=workshop->recipe();const auto& scene=workshop->preview();
+        const auto repairCue=tensile::repairWorkshopCue(q,firstRepair,relayRepair);
         auto solid=[&](RECT r,COLORREF color){auto brush=CreateSolidBrush(color);FillRect(dc,&r,brush);DeleteObject(brush);};
         auto label=[&](RECT r,const std::wstring& text,COLORREF c,UINT format=DT_LEFT|DT_VCENTER){
             SetTextColor(dc,c);DrawTextW(dc,text.c_str(),-1,&r,format|DT_SINGLELINE|DT_NOPREFIX|DT_END_ELLIPSIS);
@@ -494,10 +514,13 @@ struct View {
                     value=(v.couplerRows&(1<<k))?L"On":L"Off";
                 }
             }
-            auto r=l.rows[i];solid(r,RGB(29,40,46));label({r.left+4,r.top,r.right-4,r.bottom-20},name,muted);
+            auto r=l.rows[i];const bool suggested=repairCue.field==i;
+            solid(r,suggested?RGB(77,63,35):RGB(29,40,46));
+            label({r.left+4,r.top,r.right-4,r.bottom-20},name,suggested?amber:muted);
             label({r.left+32,r.bottom-20,r.right-32,r.bottom-2},value,pale,DT_CENTER|DT_VCENTER);
             const bool copy=reb&&i==int(ReboundField::CopySprings);
-            button(l.minus[i],copy?L"B>A":L"-");button(l.plus[i],copy?L"A>B":L"+");
+            button(l.minus[i],copy?L"B>A":L"-",suggested&&repairCue.delta<0);
+            button(l.plus[i],copy?L"A>B":L"+",suggested&&repairCue.delta>0);
         }
         label({18,h-65,w-18,h-40},workshopStatus,muted);
         auto historyButton=[&](RECT r,const std::wstring& title,size_t count){
@@ -506,7 +529,7 @@ struct View {
         };
         historyButton(l.undo,L"Undo Z ("+std::to_wstring(workshop->undoCount())+L")",workshop->undoCount());
         historyButton(l.redo,L"Redo Y ("+std::to_wstring(workshop->redoCount())+L")",workshop->redoCount());
-        button(l.open,L"OPEN");button(l.save,L"SAVE COPY");button(l.restore,L"RESTORE");button(l.cancel,L"CANCEL");button(l.apply,L"APPLY",true);
+        button(l.open,L"OPEN");button(l.save,L"SAVE COPY");button(l.restore,L"RESTORE");button(l.cancel,L"CANCEL");button(l.apply,L"APPLY",repairCue.apply||(!firstRepair&&!relayRepair));
         SelectObject(dc,prior);DeleteObject(f);
     }
     void render(HDC buf,int w,int h) {
@@ -777,7 +800,7 @@ struct View {
             const auto repair=tensile::firstRepairStatus(recipe,f,game->draw(),game->lift());
             firstRepairFailed=repair.stage==FirstRepairStage::Retry;
             switch(repair.stage){
-            case FirstRepairStage::Repair: status=L"JOB 1 / RESTORE B'S SIX SPRINGS";advice=L"B Workshop: restore B springs (A>B copies A), then Apply.";break;
+            case FirstRepairStage::Repair: status=L"JOB 1 / RESTORE B'S SIX SPRINGS";advice=L"Fix Springs opens Workshop; use highlighted control, then Apply.";break;
             case FirstRepairStage::Preload:status=L"JOB 2 / LOAD BOTH REPAIRED BANKS";advice=L"Hold E to 65% A, D to 85% B. Release keys; let rings settle.";break;
             case FirstRepairStage::Release:status=L"JOB 3 / RECOVER BOTH STOCKS";advice=L"Space releases both. Goal: 275 pieces in each catcher at rest.";break;
             case FirstRepairStage::Settling:status=L"RECOVERY IN PROGRESS";advice=L"Watch actual caught stock and rest dwell; release alone is not a win.";break;
@@ -790,7 +813,7 @@ struct View {
             const auto stage=tensile::relayRepairStatus(recipe,f,game->draw());
             firstRepairFailed=stage==S::Retry;
             switch(stage){
-            case S::Wire:status=L"RELAY REPAIR / RECONNECT THE FACTORY LINE";advice=L"B Workshop: Relay wiring Isolated -> Linked; keep both original platens. Apply.";break;
+            case S::Wire:status=L"RELAY REPAIR / RECONNECT THE FACTORY LINE";advice=L"Fix Wiring opens Workshop: reconnect Linked and retain original A/B stock.";break;
             case S::Lower:status=L"RELAY REPAIR / RELEASE THE BALLAST SUPPORT";advice=L"Hold S to lower support fully (100%); wait for payload to rise and settle.";break;
             case S::Assess:status=L"RELAY REPAIR / START THE AUTOMATIC SEQUENCE";advice=L"Space assesses the lift; A must rest before it can command B.";break;
             case S::LiftWait:status=L"WAITING FOR THE NATIVE LIFT SENSOR";advice=L"Full lift and rest condition must hold for A to release.";break;
