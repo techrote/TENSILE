@@ -110,3 +110,9 @@ set_tests_properties(native-rebound-elastic-soft PROPERTIES LABELS GPU)
 add_test(NAME native-rebound-elastic-stiff COMMAND tensile-witness rebound-coupler
     "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tensile/rebound-elastic-stiff.tensile")
 set_tests_properties(native-rebound-elastic-stiff PROPERTIES LABELS GPU)
+
+add_test(NAME native-rebound-workshop COMMAND tensile-play --rebound-workshop-witness "${CMAKE_CURRENT_BINARY_DIR}/rebound-workshop-witness")
+set_tests_properties(native-rebound-workshop PROPERTIES LABELS GPU)
+
+add_test(NAME native-rebound-staged-view COMMAND tensile-play --rebound-staged-witness "${CMAKE_CURRENT_BINARY_DIR}/rebound-staged-witness")
+set_tests_properties(native-rebound-staged-view PROPERTIES LABELS CPU)

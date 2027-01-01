@@ -132,7 +132,7 @@ Copy `examples/tensile/rebound-layout.tensile`, edit it in a text editor and ope
 with the same two individually driven native grips as split Rebound; drag either ring,
 Q/E changes A, A/D changes B, Tab selects the W/S grip, Space releases both, R resets,
 and 5 returns to the independent built-in Rebound comparison. The authored layout is
-retained when you return to tab 4. The existing graphical Workshop remains Liftworks-only.
+retained when you return to tab 4. The graphical Workshop now also edits split Rebound (see G9 below).
 
 ```text
 tensile 1
@@ -206,3 +206,29 @@ compares the same A-only 65% preload and B-disabled local springs with and
 without the coupler, logs native excursions/strain/physical results and checks
 original-stock census and reset. Neither a positive transfer effect nor a win
 is claimed until the actual CUDA experiment has been run.
+
+## G9 - staged Rebound construction workshop
+
+Select the built-in Rebound chamber (tab 5), then click Workshop or press B.
+An existing authored split Rebound opens its exact recipe; otherwise the Workshop
+starts a separate split layout with both restoring banks connected. The live
+attempt remains untouched while editing. Choose each bank centre in world Z
+in 0.10 m steps; the +/- controls refuse overlapping bays, rather than moving the
+other bay. Spring stiffness changes the native restoring material in increments of
+100,000, within the existing authored limits. Use minus (Off) or plus (On) on
+each A/B spring column and each bottom-to-top cross-coupler row independently.
+Each local column is eight native restoring links and each cross row is one pair
+of existing crossed constraints. Disconnection retains all original finite stock.
+
+The initial Y=.20 m plan slice draws actual spring and cross links respectively
+in green and gold, behind native grain sections. INSPECT shows orthographic
+grain sections, initialized to A's centre and ram height. Undo/redo, Restore,
+Save Copy, Open, Cancel and Apply follow the ordinary staged Workshop flow.
+Open a split Rebound recipe from the Rebound Workshop; Liftworks recipes
+remain in the Liftworks Workshop. Draft-only staging does not simulate;
+Apply creates the usual authored playable split fixture on tab 4. The existing
+stock, grip and score rules are unchanged.
+
+Native CPU-only authoring and real memory-DC GDI staging controls qualified;
+the integrated GPU Apply/Cancel/native-actuation witness is compiled and
+registered but pending GPU qualification. See [G9 evidence](TENSILE-G9-WORKSHOP-20270101-1237.md).

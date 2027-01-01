@@ -13,6 +13,13 @@ enum class LiftField { Ballast, MinHeight, CentreHeight, MaxBallastHeight,
     MaxSpeed, Dwell, ShelfTravel, ShelfTicks, Width, Height, Depth,
     Floor, GuardRows, GuardMask, Retainer, FloorLayers, RelayMode, RelayWidth, RelayHeight, RelayDwell, RelayDepth, RelayFloor, RelayGuardMask, RelayFloorLayers, RelayChute, RelayStock, RelayOffset, RelayShelfY, Count };
 
+// Per-column and per-row controls expose the actual graph, not a numeric-mask guess.
+enum class ReboundField { CenterA, CenterB, Stiffness,
+    A1,A2,A3,A4,A5,A6,B1,B2,B3,B4,B5,B6,
+    Coupler1,Coupler2,Coupler3,Coupler4,Coupler5,Coupler6,Coupler7,Coupler8,Count };
+inline RigRecipe reboundWorkshopStarter(){
+    auto q=reboundRecipe(3);q.name="Rebound Workshop";return q;
+}
 inline RigRecipe liftWorkshopStarter(){
     auto q=counterweightRecipe(false,true);
     q.name="Liftworks Workshop";
@@ -51,15 +58,18 @@ class LiftWorkshop {
         if(stack.size()==historyLimit_)stack.erase(stack.begin());
         stack.push_back(std::move(q));
     }
+    static std::string encode(const RigRecipe& q){
+        if(q.kind==Chamber::Rebound) return encodeReboundRecipe(q);
+        if(q.interlock&&q.kind==Chamber::Counterweight) return encodeLiftworksRecipe(q);
+        throw std::runtime_error("Workshop opens only Liftworks or split Rebound recipes");
+    }
     void write(const RigRecipe& q){
-        if(!q.interlock||q.kind!=Chamber::Counterweight)
-            throw std::runtime_error("Workshop only opens Liftworks construction recipes");
         // Encoder and native builder validate before replacing any previous draft.
-        (void)encodeLiftworksRecipe(q);
+        (void)encode(q);
         auto next=buildRigScene(q);
         size_t active=std::count_if(next.phase.begin(),next.phase.end(),
             [](uint32_t phase){return (phase&kFlagPinned)==0;});
-        q_=q;q_.boxMax.x=next.boxMax.x;preview_=std::move(next);active_=active;
+        q_=q;q_.boxMax.x=next.boxMax.x;if(q.kind==Chamber::Rebound){q_.boxMin.z=next.boxMin.z;q_.boxMax.z=next.boxMax.z;}preview_=std::move(next);active_=active;
     }
 public:
     explicit LiftWorkshop(const RigRecipe& q){undo_.reserve(historyLimit_);redo_.reserve(historyLimit_);write(q);}
@@ -69,9 +79,8 @@ public:
     size_t undoCount() const {return undo_.size();}
     size_t redoCount() const {return redo_.size();}
     bool replace(const RigRecipe& q){
-        if(!q.interlock||q.kind!=Chamber::Counterweight)
-            throw std::runtime_error("Workshop only opens Liftworks construction recipes");
-        if(encodeLiftworksRecipe(q)==encoded())return false;
+        if(q.kind!=q_.kind)throw std::runtime_error("Open a recipe in its own workshop (choose Rebound or Liftworks first)");
+        if(encode(q)==encoded())return false;
         auto previous=q_;
         write(q);
         push(undo_,std::move(previous));redo_.clear();
@@ -89,9 +98,30 @@ public:
         write(redo_.back());redo_.pop_back();push(undo_,std::move(previous));
         return true;
     }
-    std::string encoded() const {return encodeLiftworksRecipe(q_);}
+    bool isRebound() const {return q_.kind==Chamber::Rebound;}
+    std::string encoded() const {return encode(q_);}
+    bool adjust(ReboundField field,int direction){
+        if(!isRebound()||(direction!=1&&direction!=-1))return false;
+        auto next=q_;auto& r=next.reboundLayout;
+        const int i=int(field);
+        if(field==ReboundField::CenterA||field==ReboundField::CenterB){
+            const unsigned bay=field==ReboundField::CenterA?0u:1u;
+            // Native-only geometry clearance, never move a neighbouring bank implicitly.
+            r.centers[bay]=std::clamp(r.centers[bay]+.10f*direction,-3.5f,3.5f);
+            if(r.centers[1]-r.centers[0]<2.30f)return false;
+        }else if(field==ReboundField::Stiffness){
+            r.springStiffness=std::clamp(r.springStiffness+100000.f*direction,100000.f,1600000.f);
+        }else if(i>=int(ReboundField::A1)&&i<=int(ReboundField::B6)){
+            const int offset=i-int(ReboundField::A1), bit=1<<(offset%6);
+            auto& mask=r.springMasks[offset/6];mask=direction>0?mask|bit:mask&~bit;
+        }else if(i>=int(ReboundField::Coupler1)&&i<=int(ReboundField::Coupler8)){
+            const int bit=1<<(i-int(ReboundField::Coupler1));
+            r.couplerRows=direction>0?r.couplerRows|bit:r.couplerRows&~bit;
+        }else return false;
+        return replace(next);
+    }
     bool adjust(LiftField field,int direction){
-        if(direction!=1&&direction!=-1) return false;
+        if(isRebound()||(direction!=1&&direction!=-1)) return false;
         auto next=q_;
         auto& a=next.liftSensor;
         auto& c=next.liftConstruction;

@@ -350,6 +350,35 @@ int main(int argc,char** argv) try {
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\nfloor_layers 5\n");
     invalidRecipe(bad,"tensile 1\ntemplate liftworks\nretainer 1\nretainer 0\n");
     invalidRecipe(bad,"tensile 1\ntemplate workshop\nretainer 1\n");
+    // The graphical Rebound workshop uses the real native builder, including each
+    // independently selectable native spring column and cross pair.
+    LiftWorkshop reboundEdit(reboundWorkshopStarter());
+    const auto rebBase=reboundEdit.encoded();
+    const auto rebInitial=reboundEdit.preview();
+    require(reboundEdit.isRebound()&&rebInitial.pos.size()==7920&&rebInitial.links.size()==49366,"split Rebound workshop initial graph");
+    require(!reboundEdit.adjust(ReboundField::CenterA,1)&&!reboundEdit.adjust(ReboundField::CenterB,-1)&&reboundEdit.undoCount()==0,"reject overlap without history");
+    require(reboundEdit.adjust(ReboundField::CenterA,-1)&&reboundEdit.adjust(ReboundField::CenterB,1),"independent bay positions");
+    require(reboundEdit.preview().grips[0].center.z==reboundEdit.recipe().reboundLayout.centers[0]&&reboundEdit.preview().grips[1].center.z==reboundEdit.recipe().reboundLayout.centers[1],"staged native grip placements");
+    require(reboundEdit.adjust(ReboundField::A2,-1)&&reboundEdit.preview().links.size()==49358,"remove exactly eight real A restoring links");
+    require(reboundEdit.adjust(ReboundField::B5,-1)&&reboundEdit.preview().links.size()==49350,"remove independently eight real B restoring links");
+    require(reboundEdit.adjust(ReboundField::Coupler3,1)&&reboundEdit.preview().links.size()==49352,"add one crossed native pair");
+    require(reboundEdit.adjust(ReboundField::Stiffness,1)&&reboundEdit.preview().mat[0].linkStiffness==500000.f&&reboundEdit.preview().links.size()==49352,"material edit preserves topology");
+    const auto rebEdit=reboundEdit.encoded();
+    const auto rebPreview=reboundEdit.preview();
+    require(rebPreview.phase==rebInitial.phase&&rebPreview.source==rebInitial.source&&reboundEdit.active()==size_t(std::count_if(rebPreview.phase.begin(),rebPreview.phase.end(),[](auto p){return !(p&kFlagPinned);})),"all original identities and pin bits retained");
+    require(reboundEdit.undo()&&reboundEdit.preview().mat[0].linkStiffness==400000.f&&reboundEdit.redoCount()==1,"undo independent stiffness");
+    require(!reboundEdit.adjust(ReboundField::Coupler3,1)&&!reboundEdit.adjust(LiftField::Width,1)&&reboundEdit.redoCount()==1,"no-op and wrong workshop field preserve redo");
+    bool rebWrong=false;try{reboundEdit.replace(liftWorkshopStarter());}catch(const std::runtime_error&){rebWrong=true;}
+    require(rebWrong&&reboundEdit.redoCount()==1,"cross-family open refused without history mutation");
+    require(reboundEdit.redo()&&reboundEdit.encoded()==rebEdit,"redo exact staged authored recipe");
+    {std::ofstream f(bad);f<<rebEdit;require(bool(f),"save Rebound workshop recipe");}
+    LiftWorkshop rebLoaded(loadRecipe(bad));std::filesystem::remove(bad);
+    require(rebLoaded.encoded()==rebEdit&&rebLoaded.preview().phase==rebPreview.phase&&rebLoaded.preview().source==rebPreview.source,"reopen preserves native identities");
+    require(rebLoaded.preview().pos.size()==rebPreview.pos.size()&&rebLoaded.preview().links.size()==rebPreview.links.size(),"reopen counts exact");
+    for(size_t i=0;i<rebPreview.pos.size();++i){auto a=rebPreview.pos[i],b=rebLoaded.preview().pos[i];require(a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w,"reopened Rebound preview positions");}
+    for(size_t i=0;i<rebPreview.links.size();++i){auto a=rebPreview.links[i],b=rebLoaded.preview().links[i];require(a.a==b.a&&a.b==b.b&&a.material==b.material&&a.rest==b.rest,"reopened Rebound native links");}
+    require(reboundEdit.replace(reboundWorkshopStarter())&&reboundEdit.encoded()==rebBase&&reboundEdit.preview().links.size()==49366,"restore exact split fixture");
+    std::cout<<"Rebound graphical construction model: 7920 grains, 49366 -> 49352 real links, exact positions and identities, undo/redo and validated save/reopen.\n";
     // Actual model used by the graphical workshop: independent staged recipe,
     // exact native preview, physically changed stock and unchanged previous draft
     // on invalid open. No GPU solver is called by staging.
