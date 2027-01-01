@@ -1,0 +1,13 @@
+tensile 1
+template liftworks
+name Liftworks - Material B impact playground
+ballast dense
+sensor 2 2.4 1.15 .18 45
+shelf 1.12 75
+platen 15 8 19
+catcher .5 14 3
+retainer 1
+floor_layers 3
+relay 4 12 7 25
+relay_geometry 13 .75 3 4
+relay_chute 1
