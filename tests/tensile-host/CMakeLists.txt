@@ -19,3 +19,9 @@ target_compile_definitions(tensile-host-first-repair PRIVATE TENSILE_RECIPE_ONLY
 target_include_directories(tensile-host-first-repair PRIVATE ../../src)
 add_test(NAME tensile-host-first-repair COMMAND tensile-host-first-repair)
 set_tests_properties(tensile-host-first-repair PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../..")
+
+add_executable(tensile-host-relay-repair relay_repair.cpp ../../src/tensile_press.cpp)
+target_compile_definitions(tensile-host-relay-repair PRIVATE TENSILE_RECIPE_ONLY)
+target_include_directories(tensile-host-relay-repair PRIVATE ../../src)
+add_test(NAME tensile-host-relay-repair COMMAND tensile-host-relay-repair)
+set_tests_properties(tensile-host-relay-repair PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../..")

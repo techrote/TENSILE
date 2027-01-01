@@ -21,6 +21,7 @@
 #include "tensile_press.h"
 #include "tensile_workshop.h"
 #include "tensile_first_repair.h"
+#include "tensile_relay_repair.h"
 #include "fatal.h"
 
 namespace {
@@ -81,7 +82,7 @@ struct View {
     tensile::RigRecipe authored=tensile::workshopRecipe();
     std::optional<tensile::LiftWorkshop> workshop;
     std::optional<tensile::RigRecipe> workshopStart;
-    bool workshopWasPaused=false,inspecting=false,firstRepair=false;
+    bool workshopWasPaused=false,inspecting=false,firstRepair=false,relayRepair=false;
     float frontZ=0,planY=0;
     void openInspector(){
         const auto& s=workshop->preview();
@@ -121,7 +122,7 @@ struct View {
             game->recipe().interlock?game->recipe():
             authored.interlock?authored:tensile::liftWorkshopStarter();
         workshop.emplace(q);workshopStart=q;workshopWasPaused=paused;
-        stopInput();carry=0;workshopStatus=firstRepair?L"Repair B: turn its six spring columns On, or use A>B in Copy spring layout. Apply.":L"Draft only. Apply builds a fresh native rig; Cancel retains the current attempt.";
+        stopInput();carry=0;workshopStatus=relayRepair?L"Restore Relay wiring: click minus from Isolated to Linked. Keep both original platens. Apply.":firstRepair?L"Repair B: turn its six spring columns On, or use A>B in Copy spring layout. Apply.":L"Draft only. Apply builds a fresh native rig; Cancel retains the current attempt.";
     }
     void cancelWorkshop(){
         if(!workshop)return;
@@ -207,10 +208,16 @@ struct View {
         return true; // Never pass a workshop click into the live scene.
     }
     void startFirstRepair(){
-        firstRepair=true;authored=tensile::firstRepairRecipe();selectTab(3);
+        firstRepair=true;relayRepair=false;authored=tensile::firstRepairRecipe();selectTab(3);
+    }
+    void startRelayRepair(){
+        relayRepair=true;firstRepair=false;authored=tensile::relayRepairRecipe();selectTab(3);
+    }
+    bool firstRepairComplete() const{
+        return firstRepair&&splitRebound()&&tensile::firstRepairStatus(game->recipe(),game->frame(),game->draw(),game->lift()).stage==tensile::FirstRepairStage::Complete;
     }
     void selectTab(int tab) {
-        if(tab!=3)firstRepair=false;
+        if(tab!=3){firstRepair=false;relayRepair=false;}
         stopInput();game.reset();
         game=tab==7?std::make_unique<tensile::SlingPress>(Chamber::Crane):tab==6?std::make_unique<tensile::SlingPress>(tensile::counterweightRecipe(lightCounterweight,interlock)):tab==3?std::make_unique<tensile::SlingPress>(authored):tab==5?std::make_unique<tensile::SlingPress>(tensile::cascadeRecipe(cascadeMode)):tab==4?std::make_unique<tensile::SlingPress>(tensile::reboundRecipe(reboundMode)):std::make_unique<tensile::SlingPress>(Chamber(tab));
         selectedTab=tab;paused=false;carry=0;camera=rebound()&&game->recipe().reboundMode?0:tab>=6||counterweight()?1:2;liftSelected=false;zoom=1;handleVisible=liftVisible=false;
@@ -229,15 +236,17 @@ struct View {
         return b<a?1:0;
     }
     bool primaryEnabled() const {
-        return paused||canDraw()||(crane()&&game->frame().result==Result::Missed)||(transfer()&&game->frame().result==Result::Missed&&game->frame().broken==0);
+        return paused||firstRepairComplete()||canDraw()||(crane()&&game->frame().result==Result::Missed)||(transfer()&&game->frame().result==Result::Missed&&game->frame().broken==0);
     }
     const wchar_t* primaryLabel() const {
         if(paused) return L"RESUME (P)";
+        if(firstRepairComplete())return L"NEXT REPAIR (N)";
         if(canDraw()&&tensile::liftFreeform(game->recipe()))return game->frame().result==Result::Released?L"LINK ARMED":L"ARM LINK (SPACE)";
         if(canDraw()) return crane()?(game->craneRecovery()?(game->craneGrabbed()?L"RELEASE (SPACE)":L"CATCH (G)"):L"UNLATCH (SPACE)"):counterweight()?L"ASSESS (SPACE)":cascade()?L"ASSESS (SPACE)":rebound()?L"RELEASE (SPACE)":bridge()||transfer()?L"LOCK (SPACE)":L"OPEN RIB (SPACE)";
         if(crane()&&game->frame().result==Result::Missed) return L"RECOVER (U)";
         if(transfer()&&game->frame().result==Result::Missed&&game->frame().broken==0) return L"REOPEN (U)";
         if(game->frame().result==Result::Released) return rebound()?L"REBOUND...":L"SETTLING...";
+        if(game->frame().result==Result::Seated&&relayRepair&&counterweight())return tensile::relayRepairStatus(game->recipe(),game->frame(),game->draw())==tensile::RelayRepairStage::Complete?L"LINE RESTORED":L"ATTEMPT ENDED";
         if(game->frame().result==Result::Seated) return firstRepair&&splitRebound()&&tensile::firstRepairStatus(game->recipe(),game->frame(),game->draw(),game->lift()).stage!=tensile::FirstRepairStage::Complete?L"ATTEMPT ENDED":L"COMPLETE";
         return L"ATTEMPT ENDED";
     }
@@ -252,7 +261,7 @@ struct View {
         for(int i=0;i<int(l.buttons.size());i++) if(contains(l.buttons[i],x,y)) {
             switch(UiAction(i)) {
             case UiAction::Primary:
-                if(primaryEnabled()) key(paused?'P':canDraw()?(crane()&&game->craneRecovery()&&!game->craneGrabbed()?'G':VK_SPACE):'U',true);
+                if(primaryEnabled()) key(paused?'P':firstRepairComplete()?'N':canDraw()?(crane()&&game->craneRecovery()&&!game->craneGrabbed()?'G':VK_SPACE):'U',true);
                 break;
             case UiAction::Pause:key('P',true);break;
             case UiAction::View:key('C',true);break;
@@ -307,6 +316,7 @@ struct View {
             return;
         }
         if(k=='H'&&press&&!repeat){startFirstRepair();return;}
+        if(k=='N'&&press&&!repeat){startRelayRepair();return;}
         if(k=='B'&&press&&!repeat){openWorkshop();return;}
         if(k==VK_UP||k=='W') {up=press;return;}
         if(k==VK_DOWN||k=='S') {down=press;return;}
@@ -772,7 +782,24 @@ struct View {
             case FirstRepairStage::Release:status=L"JOB 3 / RECOVER BOTH STOCKS";advice=L"Space releases both. Goal: 275 pieces in each catcher at rest.";break;
             case FirstRepairStage::Settling:status=L"RECOVERY IN PROGRESS";advice=L"Watch actual caught stock and rest dwell; release alone is not a win.";break;
             case FirstRepairStage::Retry:status=L"REPAIR NOT QUALIFIED";advice=L"R retries this construction; B edits it; H starts the broken rig again.";break;
-            case FirstRepairStage::Complete:status=L"REPAIR COMPLETE / BOTH CATCHERS FILLED";advice=L"550 original pieces recovered. Explore tabs 1-8, or H to repair again.";break;
+            case FirstRepairStage::Complete:status=L"REPAIR COMPLETE / BOTH CATCHERS FILLED";advice=L"550 original pieces recovered. N starts the relay repair; H restarts this one.";break;
+            }
+        }
+        if(relayRepair&&counterweight()){
+            using S=tensile::RelayRepairStage;
+            const auto stage=tensile::relayRepairStatus(recipe,f,game->draw());
+            firstRepairFailed=stage==S::Retry;
+            switch(stage){
+            case S::Wire:status=L"RELAY REPAIR / RECONNECT THE FACTORY LINE";advice=L"B Workshop: Relay wiring Isolated -> Linked; keep both original platens. Apply.";break;
+            case S::Lower:status=L"RELAY REPAIR / RELEASE THE BALLAST SUPPORT";advice=L"Hold S to lower support fully (100%); wait for payload to rise and settle.";break;
+            case S::Assess:status=L"RELAY REPAIR / START THE AUTOMATIC SEQUENCE";advice=L"Space assesses the lift; A must rest before it can command B.";break;
+            case S::LiftWait:status=L"WAITING FOR THE NATIVE LIFT SENSOR";advice=L"Full lift and rest condition must hold for A to release.";break;
+            case S::ATravel:status=L"A DESCENDING / B STILL LOCKED";advice=L"All 2,280 original A particles must reach the lower receiver and rest.";break;
+            case S::ADwell:status=L"A AT REST / RELAY DWELL";advice=L"B moves only after the real A rest condition persists.";break;
+            case S::BTravel:status=L"B RELEASED BY A / DESCENDING";advice=L"All 3,570 original B particles must reach the lower receiver and rest.";break;
+            case S::FinalDwell:status=L"BOTH STOCKS AT REST / FINAL DWELL";advice=L"Wait for the existing complete native acceptance.";break;
+            case S::Retry:status=L"FACTORY LINE NOT QUALIFIED";advice=L"R retries the construction, B edits it, N restores its broken start.";break;
+            case S::Complete:status=L"FACTORY LINE RESTORED / BOTH PLATENS SEATED";advice=L"5,850 original particles recovered by the linked sequence. H or N to replay.";break;
             }
         }
         COLORREF result=firstRepairFailed?RGB(244,120,78):f.result==Result::Seated?teal:(f.result==Result::Torn||f.result==Result::Missed?RGB(244,120,78):amber);
@@ -789,7 +816,7 @@ struct View {
         button(workshopButton(w),L"WORKSHOP (B)");
         static constexpr const wchar_t* tabNames[]={L"1  Sling",L"2  Bridge",L"3  Transfer",L"4  Authored",L"5  Rebound",L"6  Cascade",L"7  Balance",L"8  Gantry"};
         for(int i=0;i<8;i++) button(l.tabs[i],tabNames[i],true,selectedTab==i);
-        label(18,75,firstRepair&&splitRebound()?L"FIRST REPAIR | B build, E preload A, D preload B, Space release, H restart, tabs explore.":crane()?L"A/D trolley, W/S hoist or drag. Space release. U recover missed load; G catch.":counterweight()?(tensile::liftFreeform(recipe)?L"W/S support; J drop A; K drop B. Space arms link; R reset.":selectedTab==3?L"Drag support down or W/S. M: compare ballast in this authored rig. Space: assess.":L"Drag support down or W/S. M: dense/light and Interlock variants. Space: assess."):cascade()?L"A/D light gate; E/Q dense gate. Tab W/S. M: fresh rig. Space: assess.":rebound()?(splitRebound()?(selectedTab==3?L"Drag either ring. Tab picks W/S; Q/E A, A/D B. Space releases both; 5 built-ins.":L"Drag either ring. Tab picks W/S; Q/E A, A/D B. Space releases both. M next."):L"Drag left or S preload; W ease. Space releases. M: compare / separate preload."):transfer()?L"Drag the rings; A/D lift, E/Q lower. Tab selects W/S. Shift fine."
+        label(18,75,relayRepair&&counterweight()?L"RELAY REPAIR | B repair wiring, S lower support, Space assess, N restart, H spring repair.":firstRepair&&splitRebound()?L"FIRST REPAIR | B build, E preload A, D preload B, Space release, H restart, tabs explore.":crane()?L"A/D trolley, W/S hoist or drag. Space release. U recover missed load; G catch.":counterweight()?(tensile::liftFreeform(recipe)?L"W/S support; J drop A; K drop B. Space arms link; R reset.":selectedTab==3?L"Drag support down or W/S. M: compare ballast in this authored rig. Space: assess.":L"Drag support down or W/S. M: dense/light and Interlock variants. Space: assess."):cascade()?L"A/D light gate; E/Q dense gate. Tab W/S. M: fresh rig. Space: assess.":rebound()?(splitRebound()?(selectedTab==3?L"Drag either ring. Tab picks W/S; Q/E A, A/D B. Space releases both; 5 built-ins.":L"Drag either ring. Tab picks W/S; Q/E A, A/D B. Space releases both. M next."):L"Drag left or S preload; W ease. Space releases. M: compare / separate preload."):transfer()?L"Drag the rings; A/D lift, E/Q lower. Tab selects W/S. Shift fine."
                     :bridge()?L"Drag teal ring right; W/S or arrows. Orange links form the seam. Shift fine."
                                :L"Drag teal ring down; W/S or arrows. Shift fine. Wheel zoom.",muted);
         solid({0,hudTop,w,h},RGB(23,31,37));
