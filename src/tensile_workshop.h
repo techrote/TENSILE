@@ -16,7 +16,7 @@ enum class LiftField { Ballast, MinHeight, CentreHeight, MaxBallastHeight,
 // Per-column and per-row controls expose the actual graph, not a numeric-mask guess.
 enum class ReboundField { CenterA, CenterB, Stiffness,
     A1,A2,A3,A4,A5,A6,B1,B2,B3,B4,B5,B6,
-    Coupler1,Coupler2,Coupler3,Coupler4,Coupler5,Coupler6,Coupler7,Coupler8,Count };
+    Coupler1,Coupler2,Coupler3,Coupler4,Coupler5,Coupler6,Coupler7,Coupler8,CopySprings,Count };
 inline RigRecipe reboundWorkshopStarter(){
     auto q=reboundRecipe(3);q.name="Rebound Workshop";return q;
 }
@@ -117,6 +117,10 @@ public:
         }else if(i>=int(ReboundField::Coupler1)&&i<=int(ReboundField::Coupler8)){
             const int bit=1<<(i-int(ReboundField::Coupler1));
             r.couplerRows=direction>0?r.couplerRows|bit:r.couplerRows&~bit;
+        }else if(field==ReboundField::CopySprings){
+            // One reversible draft operation, with no changes to coupling, stock or placement.
+            const unsigned source=direction>0?0u:1u;
+            r.springMasks[1-source]=r.springMasks[source];
         }else return false;
         return replace(next);
     }

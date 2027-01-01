@@ -232,3 +232,8 @@ stock, grip and score rules are unchanged.
 Native CPU-only authoring and real memory-DC GDI staging controls qualified;
 the integrated GPU Apply/Cancel/native-actuation witness is compiled and
 registered but pending GPU qualification. See [G9 evidence](TENSILE-G9-WORKSHOP-20270101-1237.md).
+
+The final Copy spring layout row uses B>A or A>B to copy the six native
+local restoring-column switches in one undoable edit. Matched banks are a
+no-op; positions, crossed rows and material stiffness are retained. See
+[G10 evidence](TENSILE-G10-SPRING-COPY-20270101-1337.md).

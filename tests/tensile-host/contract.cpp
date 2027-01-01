@@ -377,6 +377,27 @@ int main(int argc,char** argv) try {
     require(rebLoaded.preview().pos.size()==rebPreview.pos.size()&&rebLoaded.preview().links.size()==rebPreview.links.size(),"reopen counts exact");
     for(size_t i=0;i<rebPreview.pos.size();++i){auto a=rebPreview.pos[i],b=rebLoaded.preview().pos[i];require(a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w,"reopened Rebound preview positions");}
     for(size_t i=0;i<rebPreview.links.size();++i){auto a=rebPreview.links[i],b=rebLoaded.preview().links[i];require(a.a==b.a&&a.b==b.b&&a.material==b.material&&a.rest==b.rest,"reopened Rebound native links");}
+    // Match banks in a single history transaction, retaining all other authored fields.
+    const auto preCopy=reboundEdit.encoded();
+    const auto preCopyUndo=reboundEdit.undoCount();
+    const auto maskA=reboundEdit.recipe().reboundLayout.springMasks[0];
+    const auto maskB=reboundEdit.recipe().reboundLayout.springMasks[1];
+    require(maskA!=maskB&&reboundEdit.adjust(ReboundField::CopySprings,1),"A to B copies selected physical columns");
+    const auto copied=reboundEdit.recipe();const auto copyScene=reboundEdit.preview();
+    require(copied.reboundLayout.springMasks[0]==maskA&&copied.reboundLayout.springMasks[1]==maskA&&reboundEdit.undoCount()==preCopyUndo+1,"atomic A to B history");
+    require(copyScene.source==rebPreview.source&&copyScene.phase==rebPreview.phase&&copyScene.links.size()==rebPreview.links.size()&&copied.reboundLayout.couplerRows==rebLoaded.recipe().reboundLayout.couplerRows,"copy retains finite stock and link count");
+    auto expected=rebLoaded.recipe();expected.reboundLayout.springMasks[1]=maskA;
+    require(reboundEdit.encoded()==encodeReboundRecipe(expected),"copy changes only destination mask");
+    auto expectedScene=buildRigScene(expected);
+    for(size_t i=0;i<copyScene.links.size();++i){auto a=copyScene.links[i],b=expectedScene.links[i];require(a.a==b.a&&a.b==b.b&&a.rest==b.rest&&a.material==b.material,"copied real native endpoints");}
+    require(!reboundEdit.adjust(ReboundField::CopySprings,1)&&reboundEdit.undoCount()==preCopyUndo+1,"matched copy is no-op");
+    require(reboundEdit.undo()&&reboundEdit.encoded()==preCopy&&reboundEdit.redoCount()==1,"one undo restores asymmetric graph");
+    require(reboundEdit.redo()&&reboundEdit.encoded()==encodeReboundRecipe(expected),"one redo restores copy");
+    require(reboundEdit.undo()&&reboundEdit.adjust(ReboundField::CopySprings,-1),"B to A copies in opposite direction");
+    expected=rebLoaded.recipe();expected.reboundLayout.springMasks[0]=maskB;
+    require(reboundEdit.encoded()==encodeReboundRecipe(expected)&&reboundEdit.redoCount()==0,"reverse copy forks history only once");
+    require(!reboundEdit.adjust(ReboundField::CopySprings,0),"invalid copy direction refused");
+    std::cout<<"Rebound spring-layout copy: real endpoint match, two directions, atomic history, no-op and stock retained.\n";
     require(reboundEdit.replace(reboundWorkshopStarter())&&reboundEdit.encoded()==rebBase&&reboundEdit.preview().links.size()==49366,"restore exact split fixture");
     std::cout<<"Rebound graphical construction model: 7920 grains, 49366 -> 49352 real links, exact positions and identities, undo/redo and validated save/reopen.\n";
     // Actual model used by the graphical workshop: independent staged recipe,

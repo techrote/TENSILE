@@ -465,6 +465,8 @@ struct View {
                     const int k=i-int(ReboundField::A1);
                     name=(k<6?L"A spring ":L"B spring ")+std::to_wstring(k%6+1);
                     value=(v.springMasks[k/6]&(1<<(k%6)))?L"On":L"Off";
+                }else if(i==int(ReboundField::CopySprings)){
+                    name=L"Copy spring layout";value=v.springMasks[0]==v.springMasks[1]?L"Matched":L"Different";
                 }else{
                     const int k=i-int(ReboundField::Coupler1);
                     name=L"Cross row "+std::to_wstring(k+1);
@@ -473,7 +475,8 @@ struct View {
             }
             auto r=l.rows[i];solid(r,RGB(29,40,46));label({r.left+4,r.top,r.right-4,r.bottom-20},name,muted);
             label({r.left+32,r.bottom-20,r.right-32,r.bottom-2},value,pale,DT_CENTER|DT_VCENTER);
-            button(l.minus[i],L"-");button(l.plus[i],L"+");
+            const bool copy=reb&&i==int(ReboundField::CopySprings);
+            button(l.minus[i],copy?L"B>A":L"-");button(l.plus[i],copy?L"A>B":L"+");
         }
         label({18,h-65,w-18,h-40},workshopStatus,muted);
         auto historyButton=[&](RECT r,const std::wstring& title,size_t count){
