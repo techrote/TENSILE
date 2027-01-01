@@ -44,6 +44,7 @@ struct ReboundLayoutRecipe {
     std::array<int,2> springMasks{63,63};
     // Eight optional inner-edge row pairs of actual crossed ram-to-ram links.
     int couplerRows=0;
+    float springStiffness=400000.f; // optional authored material setting, no solver override
 };
 struct RigRecipe {
     std::string name="Sling Press";

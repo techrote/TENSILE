@@ -102,3 +102,11 @@ set_tests_properties(native-rebound-authored-coupler PROPERTIES LABELS GPU)
 add_test(NAME native-rebound-coupler-view COMMAND tensile-play --recipe-witness
     "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tensile/rebound-coupled.tensile" "${CMAKE_CURRENT_BINARY_DIR}/rebound-coupler-witness")
 set_tests_properties(native-rebound-coupler-view PROPERTIES LABELS GPU)
+
+# Material variants are native gameplay diagnostics; B stock recovery is not yet claimed.
+add_test(NAME native-rebound-elastic-soft COMMAND tensile-witness rebound-coupler
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tensile/rebound-elastic-soft.tensile")
+set_tests_properties(native-rebound-elastic-soft PROPERTIES LABELS GPU)
+add_test(NAME native-rebound-elastic-stiff COMMAND tensile-witness rebound-coupler
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tensile/rebound-elastic-stiff.tensile")
+set_tests_properties(native-rebound-elastic-stiff PROPERTIES LABELS GPU)

@@ -298,6 +298,29 @@ int main(int argc,char** argv) try {
     bool rejectedCoupledShared=false;try{auto shared=reboundRecipe(1);shared.reboundLayout.couplerRows=1;(void)buildRigScene(shared);}catch(const std::runtime_error&){rejectedCoupledShared=true;}
     require(rejectedCoupledShared,"cannot silently connect retained shared fixture");
     std::cout<<"Rebound cross-bank coupler: matched 49,318 local links, +8 alternating or +16 full crossed native movable-ram links, canonical open and strict controls.\n";
+    { // Material authoring is isolated from geometry, topology and score.
+    const auto soft=loadRecipe(exampleDir/"rebound-elastic-soft.tensile");
+    const auto stiff=loadRecipe(exampleDir/"rebound-elastic-stiff.tensile");
+    for(const auto& q:{soft,stiff}){
+        sceneContract(q,550,1008);
+        const auto s=buildRigScene(q);
+        require(q.reboundLayout.springStiffness==s.mat[0].linkStiffness&&s.mat[0].linkStiffness!=fullCouplerScene.mat[0].linkStiffness,"authored spring material applied");
+        require(s.pos.size()==fullCouplerScene.pos.size()&&s.links.size()==fullCouplerScene.links.size()&&s.phase==fullCouplerScene.phase&&s.source==fullCouplerScene.source&&s.groupStart==fullCouplerScene.groupStart,"material variant preserves stock and topology");
+        for(size_t i=0;i<s.pos.size();++i){const auto a=s.pos[i],b=fullCouplerScene.pos[i];require(a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w,"material variant unchanged positions");}
+        for(size_t i=0;i<s.links.size();++i){const auto a=s.links[i],b=fullCouplerScene.links[i];require(a.a==b.a&&a.b==b.b&&a.rest==b.rest&&a.material==b.material&&a.weaker==b.weaker,"material variant unchanged physical bonds");}
+        for(int i=1;i<s.matCount;++i)require(s.mat[i].linkStiffness==fullCouplerScene.mat[i].linkStiffness&&s.mat[i].linkBreak==fullCouplerScene.mat[i].linkBreak,"other stock material unchanged");
+        const auto encoded=encodeReboundRecipe(q);
+        {std::ofstream f(bad);f<<encoded;require(bool(f),"write material recipe");}
+        require(encodeReboundRecipe(loadRecipe(bad))==encoded,"material recipe round trip");std::filesystem::remove(bad);
+    }
+    require(soft.reboundLayout.springStiffness==200000.f&&stiff.reboundLayout.springStiffness==800000.f,"distinct soft/stiff authored materials");
+    require(encodeReboundRecipe(fullCoupler).find("spring_stiffness")==std::string::npos,"old default canonical syntax");
+    for(const auto* field:{"spring_stiffness 0","spring_stiffness -1","spring_stiffness 99999","spring_stiffness 1600001","spring_stiffness nan","spring_stiffness 800000 junk","spring_stiffness 200000\nspring_stiffness 800000"})
+        invalidRecipe(bad,std::string("tensile 1\ntemplate rebound\n")+field+"\n");
+    bool rejectedSharedMaterial=false;try{auto shared=reboundRecipe(1);shared.reboundLayout.springStiffness=200000.f;(void)buildRigScene(shared);}catch(const std::runtime_error&){rejectedSharedMaterial=true;}
+    require(rejectedSharedMaterial,"legacy shared fixture cannot change its retained material");
+    std::cout<<"Rebound authored spring material: soft/stiff physical stiffness, exact topology and stock, roundtrip and rejected invalid controls.\n";
+    }
     invalidRecipe(bad,"tensile 2\ntemplate sling\n");
     invalidRecipe(bad,"tensile 1\ntemplate unknown\n");
     invalidRecipe(bad,"tensile 1\ntemplate sling\nsubsteps 0\n");
