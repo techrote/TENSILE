@@ -92,3 +92,10 @@ set_tests_properties(native-twin-rebound PROPERTIES LABELS GPU)
 
 add_test(NAME native-split-rebound COMMAND tensile-play --split-rebound-witness "${CMAKE_CURRENT_BINARY_DIR}/split-rebound-witness")
 set_tests_properties(native-split-rebound PROPERTIES LABELS GPU)
+
+add_test(NAME native-rebound-authored-layout COMMAND tensile-witness rebound-layout
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tensile/rebound-layout.tensile")
+set_tests_properties(native-rebound-authored-layout PROPERTIES LABELS GPU)
+add_test(NAME native-rebound-authored-coupler COMMAND tensile-witness rebound-coupler
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tensile/rebound-coupled.tensile")
+set_tests_properties(native-rebound-authored-coupler PROPERTIES LABELS GPU)
