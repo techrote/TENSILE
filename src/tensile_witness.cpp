@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <exception>
 #include <array>
+#include <algorithm>
 #include <string_view>
 using namespace tensile;
 int main(int argc,char** argv) try {
@@ -32,6 +33,42 @@ int main(int argc,char** argv) try {
             for(size_t i=0;i<reset.size()&&exact;++i)exact=reset[i].id==initial[i].id&&reset[i].position.x==initial[i].position.x&&reset[i].position.y==initial[i].position.y&&reset[i].position.z==initial[i].position.z;
             ok&=exact&&g.draw()==0&&g.lift()==0&&g.frame().broken==0;
         }
+        return ok?0:1;
+    }
+    // Opt-in comparison for the new physical cross-bank connection.
+    // Both cases use identical input and local spring masks. A-only draw
+    // tests a transfer path to B without a B local restoring bank.
+    if(argc==3&&std::string_view(argv[1])=="rebound-coupler"){
+        const auto authored=loadRecipe(argv[2]);
+        if(authored.kind!=Chamber::Rebound||authored.reboundMode!=3||!authored.reboundLayout.couplerRows||
+            reboundSpringMask(authored,0)==0||reboundSpringMask(authored,1)!=0)return 2;
+        bool ok=true;
+        for(bool connected:{false,true}){
+            auto q=authored;if(!connected)q.reboundLayout.couplerRows=0;
+            SlingPress g(q);const auto initial=g.particles();
+            const auto links=std::count_if(g.scene().links.begin(),g.scene().links.end(),[&](const auto& l){return reboundCouplerLink(g.scene(),l);});
+            for(int t=0;t<65;++t){g.setDraw((t+1)*.01f);g.advance();}
+            for(int t=0;t<120;++t)g.advance();
+            const auto before=g.frame();
+            const bool held=std::abs(g.draw()-.65f)<.002f&&g.lift()==0&&g.stats().badParticles==0&&before.broken==0&&before.couplerIntact==links;
+            ok&=held;g.release();float maxStrain=before.couplerMaxAbsStrain;
+            std::array<float,2> excursion{};
+            for(int t=0;t<535;++t){
+                g.advance();const auto& f=g.frame();
+                maxStrain=std::max(maxStrain,f.couplerMaxAbsStrain);
+                for(unsigned z=0;z<2;++z)excursion[z]=std::max(excursion[z],std::abs(f.ramCenterX[z]-before.ramCenterX[z]));
+                if(int(f.result)>=int(Result::Seated))break;
+            }
+            const auto f=g.frame();
+            std::printf("coupler connected=%d links=%zu intact=%u held=%d strain_max=%.6f ram_excursion_A/B=%.6f/%.6f end_A/B=%.5f/%.5f result=%d caught=%u/%u fuses=%u seams=%u bad=%u\n",
+                connected,size_t(links),f.couplerIntact,held,maxStrain,excursion[0],excursion[1],f.ramCenterX[0],f.ramCenterX[1],int(f.result),f.lower[0],f.lower[1],f.latchBroken,f.targetBroken,g.stats().badParticles);
+            ok&=f.originalFound==550&&f.stockFound[0]==275&&f.stockFound[1]==275&&f.couplerIntact==links&&g.stats().badParticles==0&&std::isfinite(maxStrain)&&std::isfinite(excursion[0])&&std::isfinite(excursion[1])&&g.draw()==g.target()&&g.lift()==g.liftTarget();
+            g.reset();const auto& reset=g.particles();bool exact=reset.size()==initial.size();
+            for(size_t i=0;i<reset.size()&&exact;++i)exact=reset[i].id==initial[i].id&&reset[i].position.x==initial[i].position.x&&reset[i].position.y==initial[i].position.y&&reset[i].position.z==initial[i].position.z;
+            ok&=exact&&g.draw()==0&&g.lift()==0&&g.frame().broken==0;
+        }
+        // No positive energy-transfer or receiving threshold is asserted
+        // before the actual GPU comparison has been observed and tuned.
         return ok?0:1;
     }
     if(argc>1&&std::string_view(argv[1])=="liftworks-relay"){

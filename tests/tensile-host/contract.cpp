@@ -257,6 +257,47 @@ int main(int argc,char** argv) try {
     bool rejectedSharedLayout=false;try{auto shared=reboundRecipe(1);shared.reboundLayout.springMasks[0]=31;(void)buildRigScene(shared);}catch(const std::runtime_error&){rejectedSharedLayout=true;}
     require(rejectedSharedLayout,"cannot silently edit retained shared fixture");
     std::cout<<"Rebound authorship: 7,920 grains retained; full 49,366, alternating 49,318, disconnected 49,270 real links; exact translated grips/receivers, six column graph, roundtrip and invalid recipes.\n";
+    // G7: the actual authored cross-bank coupler, with matched unlinked
+    // world and a deliberately spring-disconnected B bank. Preserve every
+    // prior local link (including colour ordering), particle and actuator.
+    const auto coupler=loadRecipe(exampleDir/"rebound-coupled.tensile");
+    require(coupler.reboundLayout.couplerRows==85&&reboundSpringMask(coupler,0)==63&&reboundSpringMask(coupler,1)==0,"authored inter-bank connection and local spring independence");
+    auto openCoupler=coupler;openCoupler.reboundLayout.couplerRows=0;
+    const auto openScene=buildRigScene(openCoupler),connected=buildRigScene(coupler);
+    sceneContract(coupler,550,1008);
+    require(connected.links.size()==openScene.links.size()+8&&connected.pos.size()==7920&&connected.phase==openScene.phase&&connected.source==openScene.source&&connected.grips.size()==2,"only eight links added to matched scene");
+    for(size_t i=0;i<connected.pos.size();++i){
+        const auto a=connected.pos[i],b=openScene.pos[i];
+        require(a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w,"coupler leaves every grain in place");
+    }
+    require(connected.groupStart.size()==openScene.groupStart.size()+1&&std::equal(openScene.groupStart.begin(),openScene.groupStart.end(),connected.groupStart.begin()),"old local colour-group boundaries retained");
+    for(size_t i=0;i<openScene.links.size();++i){
+        const auto a=openScene.links[i],b=connected.links[i];
+        require(a.a==b.a&&a.b==b.b&&a.rest==b.rest&&a.material==b.material&&a.weaker==b.weaker&&!reboundCouplerLink(connected,b),"every local link exact and not an inter-bank coupler");
+    }
+    std::array<unsigned,8> rows{};
+    for(size_t i=openScene.links.size();i<connected.links.size();++i){
+        const auto l=connected.links[i];
+        require(reboundCouplerLink(connected,l)&&l.a<half&&l.b>=half&&!(connected.phase[l.a]&kFlagPinned)&&!(connected.phase[l.b]&kFlagPinned),"crossed pair links actual unpinned ram stock only");
+        const size_t a=l.a,b=l.b-half;
+        require(a/24==20&&b/24==0&&a%3+b%3==2&&a%3!=1&&a%24/3==b%24/3,"eight facing-edge row endpoints, crossed x indices");
+        ++rows[a%24/3];
+    }
+    for(unsigned row=0;row<8;++row)require(rows[row]==((85u&(1u<<row))?2u:0u),"only selected row pairs connected");
+    require(connected.mat[7].linkBreak==0.f&&connected.mat[7].linkStiffness==openScene.mat[7].linkStiffness,"native nonfrangible structural material unchanged");
+    auto fullCoupler=coupler;fullCoupler.reboundLayout.couplerRows=255;
+    const auto fullCouplerScene=buildRigScene(fullCoupler);sceneContract(fullCoupler,550,1008);
+    require(fullCouplerScene.links.size()==openScene.links.size()+16,"full coupler is sixteen physical links");
+    const auto couplerText=encodeReboundRecipe(coupler);
+    {std::ofstream f(bad);f<<couplerText;require(bool(f),"write coupled Rebound recipe");}
+    const auto reopenedCoupler=loadRecipe(bad);std::filesystem::remove(bad);
+    require(encodeReboundRecipe(reopenedCoupler)==couplerText&&reopenedCoupler.reboundLayout.couplerRows==85,"actual coupler saved and reopened");
+    require(encodeReboundRecipe(openCoupler).find("coupler_rows")==std::string::npos,"absent coupler canonical old recipe syntax");
+    for(const auto* field:{"coupler_rows -1","coupler_rows 256","coupler_rows 1.5","coupler_rows 1 extra","coupler_rows 5\ncoupler_rows 0"})
+        invalidRecipe(bad,std::string("tensile 1\ntemplate rebound\n")+field+"\n");
+    bool rejectedCoupledShared=false;try{auto shared=reboundRecipe(1);shared.reboundLayout.couplerRows=1;(void)buildRigScene(shared);}catch(const std::runtime_error&){rejectedCoupledShared=true;}
+    require(rejectedCoupledShared,"cannot silently connect retained shared fixture");
+    std::cout<<"Rebound cross-bank coupler: matched 49,318 local links, +8 alternating or +16 full crossed native movable-ram links, canonical open and strict controls.\n";
     invalidRecipe(bad,"tensile 2\ntemplate sling\n");
     invalidRecipe(bad,"tensile 1\ntemplate unknown\n");
     invalidRecipe(bad,"tensile 1\ntemplate sling\nsubsteps 0\n");

@@ -50,7 +50,8 @@ void validateReboundLayout(const RigRecipe& q){
     const auto& c=q.reboundLayout.centers;const auto& m=q.reboundLayout.springMasks;
     require(std::isfinite(c[0])&&std::isfinite(c[1])&&std::abs(c[0])<=3.5f&&std::abs(c[1])<=3.5f&&c[1]-c[0]>=2.30f,"Rebound bay centers overlap or exceed authored range");
     require(m[0]>=0&&m[0]<=63&&m[1]>=0&&m[1]<=63,"Rebound spring mask outside six columns");
-    require(q.reboundMode==3||(c==ReboundLayoutRecipe{}.centers&&m==ReboundLayoutRecipe{}.springMasks),"Only split Rebound is layout-editable");
+    require(q.reboundLayout.couplerRows>=0&&q.reboundLayout.couplerRows<=255,"Rebound coupler mask outside eight rows");
+    require(q.reboundMode==3||(c==ReboundLayoutRecipe{}.centers&&m==ReboundLayoutRecipe{}.springMasks&&q.reboundLayout.couplerRows==0),"Only split Rebound is layout-editable");
     require(!q.name.empty()&&q.name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_ .")==std::string::npos,"Invalid Rebound name");
 }
 void validate(const RigRecipe& q){
@@ -138,6 +139,22 @@ Scene buildRebound(const RigRecipe& q) {
             l.a+=n;l.b+=n;s.links.push_back(l);
         }
         if(s.groupStart.back()!=s.links.size())s.groupStart.push_back(uint32_t(s.links.size()));
+    }
+    // Opt-in native shear coupler. Each selected facing-edge height row
+    // contributes two crossed diagonal links, between genuinely movable
+    // ram grains only. No extra grains, pins or grip assignment. The pairs
+    // have unique endpoints and can append one disjoint native colour group.
+    if(q.reboundLayout.couplerRows){
+        for(int y=0;y<ny;++y)if(q.reboundLayout.couplerRows&(1<<y)){
+            for(int x:{0,2}){
+                const uint32_t a=car+uint32_t(((nz-1)*ny+y)*nx+x);
+                const uint32_t b=n+car+uint32_t(y*nx+(2-x));
+                const auto A=s.pos[a],B=s.pos[b];
+                // Use existing nonfrangible curtain/structure material 7.
+                s.links.push_back({a,b,std::hypot(A.x-B.x,A.y-B.y,A.z-B.z),7});
+            }
+        }
+        s.groupStart.push_back(uint32_t(s.links.size()));
     }
     s.boxMin.z+=aZ;s.boxMax.z+=bZ;
  }
@@ -364,6 +381,7 @@ RigRecipe loadRecipe(const std::filesystem::path& file){
         else if(q.kind==Chamber::Rebound){
             if(key=="bay_centers")ok=bool(row>>q.reboundLayout.centers[0]>>q.reboundLayout.centers[1]);
             else if(key=="spring_masks")ok=bool(row>>q.reboundLayout.springMasks[0]>>q.reboundLayout.springMasks[1]);
+            else if(key=="coupler_rows")ok=bool(row>>q.reboundLayout.couplerRows);
             else fail("unsupported Rebound field");
         }
         else if(q.interlock){
@@ -413,6 +431,7 @@ std::string encodeReboundRecipe(const RigRecipe& q){
     out<<"tensile 1\ntemplate rebound\nname "<<q.name
        <<"\nbay_centers "<<q.reboundLayout.centers[0]<<' '<<q.reboundLayout.centers[1]
        <<"\nspring_masks "<<q.reboundLayout.springMasks[0]<<' '<<q.reboundLayout.springMasks[1]<<'\n';
+    if(q.reboundLayout.couplerRows)out<<"coupler_rows "<<q.reboundLayout.couplerRows<<'\n';
     return out.str();
 }
 float reboundBayCenter(const RigRecipe& q,unsigned bay){
@@ -422,6 +441,15 @@ float reboundBayCenter(const RigRecipe& q,unsigned bay){
 unsigned reboundSpringMask(const RigRecipe& q,unsigned bay){
     require(bay<2&&(q.reboundMode||bay==0),"Invalid Rebound bay");
     return q.reboundMode==2&&bay==1?0u:unsigned(q.reboundLayout.springMasks[bay]);
+}
+bool reboundCouplerLink(const Scene& scene,const Link& l){
+    // Only the authored twin coupler creates inter-bank links. Both
+    // endpoints carry genuine ram source identity 2 and material 3.
+    const auto n=scene.pos.size();
+    return l.material==7&&scene.grips.size()==2&&n%2==0&&scene.source.size()==n&&scene.phase.size()==n&&
+        l.a<n/2&&l.b>=n/2&&l.b<n&&
+        scene.source[l.a]==2&&scene.source[l.b]==2&&
+        (scene.phase[l.a]&255u)==3u&&(scene.phase[l.b]&255u)==3u;
 }
 bool reboundStockInReceiver(const RigRecipe& q,unsigned bay,Vec3 p){
     p.z-=reboundBayCenter(q,bay);
@@ -696,13 +724,19 @@ void SlingPress::advanceRebound() {
     const auto bits=brokenMask();
     frame_.broken=frame_.latchBroken=frame_.targetBroken=0;
     frame_.ramX=frame_.springExtension=frame_.speed=0;frame_.cargo={};frame_.inside=frame_.originalFound=0;
-    frame_.stockFound={};frame_.lower={};
+    frame_.stockFound={};frame_.lower={};frame_.ramCenterX={};
+    frame_.couplerIntact=0;frame_.couplerMaxAbsStrain=0;
+    std::array<unsigned,2> ramByBay{};
     unsigned ramCount=0,springCount=0,latchCount=0,targetCount=0;
     std::vector<const ParticleSample*> byId(scene_.pos.size(),nullptr);
     for(const auto& a:particles_){
         if(a.id>0&&a.id<=byId.size())byId[a.id-1]=&a;
         const float speed=std::hypot(a.velocity.x,a.velocity.y,a.velocity.z);
-        if(a.source==2){frame_.ramX+=a.position.x;++ramCount;frame_.peakRamSpeed=std::max(frame_.peakRamSpeed,speed);}
+        if(a.source==2){
+            frame_.ramX+=a.position.x;++ramCount;frame_.peakRamSpeed=std::max(frame_.peakRamSpeed,speed);
+            const unsigned bay=recipe_.reboundMode&&a.id>scene_.pos.size()/2?1u:0u;
+            frame_.ramCenterX[bay]+=a.position.x;++ramByBay[bay];
+        }
         if(a.source==1&&a.material==1){
             ++frame_.originalFound;frame_.speed=std::max(frame_.speed,speed);
             frame_.peakCargoSpeed=std::max(frame_.peakCargoSpeed,speed);
@@ -714,11 +748,18 @@ void SlingPress::advanceRebound() {
         }
     }
     if(ramCount)frame_.ramX/=ramCount;
+    for(unsigned z=0;z<2;++z)if(ramByBay[z])frame_.ramCenterX[z]/=ramByBay[z];
     for(size_t i=0;i<scene_.links.size();++i){
         const auto& l=scene_.links[i];const bool snapped=(bits[i/32]&(1u<<(i%32)))!=0;
         frame_.broken+=snapped;
         if(l.material==6){++latchCount;frame_.latchBroken+=snapped;}
         if(l.material==4){++targetCount;frame_.targetBroken+=snapped;}
+        if(recipe_.reboundLayout.couplerRows&&reboundCouplerLink(scene_,l)&&!snapped&&byId[l.a]&&byId[l.b]){
+            ++frame_.couplerIntact;
+            const auto a=byId[l.a]->position,b=byId[l.b]->position;
+            const float strain=std::abs(std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)/l.rest-1.f);
+            frame_.couplerMaxAbsStrain=std::max(frame_.couplerMaxAbsStrain,strain);
+        }
         if(l.material==0&&!snapped&&byId[l.a]&&byId[l.b]){
             const auto a=byId[l.a]->position,b=byId[l.b]->position;
             frame_.springExtension+=std::max(0.f,std::hypot(a.x-b.x,a.y-b.y,a.z-b.z)-l.rest);++springCount;

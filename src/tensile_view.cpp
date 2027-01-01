@@ -567,6 +567,16 @@ struct View {
                 line(project(byId[l.a]->position),project(byId[l.b]->position),RGB(241,141,57),3);
             }
         }
+        // Read the real native inter-bank links and particle positions, not
+        // a schematic straight line pretending disconnected rams are joined.
+        unsigned drawnCouplers=0;
+        if(rebound()&&recipe.reboundLayout.couplerRows){
+            for(size_t i=0;i<scene.links.size();++i){
+                const auto& l=scene.links[i];
+                if(!tensile::reboundCouplerLink(scene,l)||(broken[i/32]&(1u<<(i%32)))||!byId[l.a]||!byId[l.b])continue;
+                line(project(byId[l.a]->position),project(byId[l.b]->position),teal,2);++drawnCouplers;
+            }
+        }
         if(!rebound()&&!cascade()&&!counterweight()&&!crane())line(project(topRight),handle,RGB(132,128,102));
         auto cueArrow=[&](POINT p,int dx,int dy,const wchar_t* name,COLORREF colour) {
             const int r=gripRadius();
@@ -586,6 +596,11 @@ struct View {
                 labelWorld({-.36f,1.30f,tensile::reboundBayCenter(recipe,0)},bankLabel(0).c_str(),amber);
                 labelWorld({-.36f,1.30f,tensile::reboundBayCenter(recipe,1)},bankLabel(1).c_str(),amber);
                 if(!splitRebound())labelWorld({-1.65f,.65f,0},L"SHARED DRAW",teal);
+                if(recipe.reboundLayout.couplerRows){
+                    const auto live=drawnCouplers;
+                    auto readout=L"COUPLER "+std::to_wstring(live)+L"/"+std::to_wstring(std::popcount(unsigned(recipe.reboundLayout.couplerRows))*2);
+                    labelWorld({-.85f,.85f,(tensile::reboundBayCenter(recipe,0)+tensile::reboundBayCenter(recipe,1))*.5f},readout.c_str(),teal);
+                }
             }else{
                 labelWorld({-.36f,1.30f,0},L"BREAKAWAY CURTAIN",amber);
                 labelWorld({.72f,.64f,.38f},L"RECOVERY BAY",teal);

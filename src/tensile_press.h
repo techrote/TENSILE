@@ -42,6 +42,8 @@ struct LiftRelayRecipe {
 struct ReboundLayoutRecipe {
     std::array<float,2> centers{-1.15f,1.15f};
     std::array<int,2> springMasks{63,63};
+    // Eight optional inner-edge row pairs of actual crossed ram-to-ram links.
+    int couplerRows=0;
 };
 struct RigRecipe {
     std::string name="Sling Press";
@@ -86,6 +88,7 @@ std::string encodeLiftworksRecipe(const RigRecipe& recipe);
 std::string encodeReboundRecipe(const RigRecipe& recipe);
 float reboundBayCenter(const RigRecipe&,unsigned bay);
 unsigned reboundSpringMask(const RigRecipe&,unsigned bay);
+bool reboundCouplerLink(const Scene&,const Link&);
 bool reboundStockInReceiver(const RigRecipe&,unsigned bay,Vec3);
 Scene buildRigScene(const RigRecipe& recipe);
 struct Frame {
@@ -97,6 +100,9 @@ struct Frame {
     uint32_t latchBroken=0, targetBroken=0;
     uint32_t primarySeamBroken=0,secondarySeamBroken=0;
     float ramX=0, springExtension=0, peakRamSpeed=0, peakCargoSpeed=0;
+    std::array<float,2> ramCenterX{};
+    uint32_t couplerIntact=0;
+    float couplerMaxAbsStrain=0;
     // Cascade: census from actual original stock samples, grouped by identity.
     std::array<uint32_t,2> upper{}, lower{}, heldAbove{}, floorContact{}, floorEver{}, outside{}, stockFound{};
     std::array<float,2> stockMinY{},stockSpeed{},stockCenterY{};

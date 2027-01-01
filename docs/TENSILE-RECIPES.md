@@ -164,3 +164,45 @@ authored placement still needs qualification. The optional diagnostic
 `tensile-witness rebound-layout examples/tensile/rebound-layout.tensile`
 loads the ordinary recipe and runs a matched B-disconnected control, reporting actual
 native results, native stock conservation and reset; it is not yet registered as a passing GPU CTest.
+
+
+## G7 — authored cross-bank shear coupler
+
+Open `examples/tensile/rebound-coupled.tensile` as an ordinary authored Rebound
+recipe. Its native B restoring bank is disconnected, but A and B's facing ram
+edges are joined through eight actual crossed spring links. This is a physical
+connection experiment, not an automatic command relay or assertion of successful
+energy delivery. The existing independent grip controls remain unchanged.
+
+```text
+tensile 1
+template rebound
+name Rebound Coupler - Alternate Rows
+bay_centers -1.15 1.15
+spring_masks 63 0
+coupler_rows 85
+```
+
+`coupler_rows` is a decimal mask 0–255, with bits 0–7 corresponding to the eight
+bottom-to-top native ram rows. Each enabled row creates two crossed structural
+material-7 links between the facing movable ram edges, with true initial
+geometry rest lengths. No grain, pin, receiver, fuse, stock identity, grip,
+local spring column or prior local link is altered. The links use the existing
+nonfrangible native constraint material; they are long elastic endpoint
+constraints, not thick collision rods, a pulley, or a real engineering device.
+Zero or omitted leaves the existing separated-bank recipe unchanged, and the
+canonical writer omits the unused field. Invalid, fractional, trailing,
+duplicate or unsupported-template values reject.
+
+The gameplay renderer draws teal lines for the actual intact coupler links
+and a live count, using actual native endpoint positions and broken bits.
+The receiver still requires the exact same two physical 275-grain stocks,
+both fuse/curtain sets and unchanged settle dwell. New native telemetry
+records actual per-bank ram center X, intact link census and maximum
+absolute link strain among the intact coupler links; it does not fabricate
+work, efficiency or a successful launch. The optional diagnostic
+`tensile-witness rebound-coupler examples/tensile/rebound-coupled.tensile`
+compares the same A-only 65% preload and B-disabled local springs with and
+without the coupler, logs native excursions/strain/physical results and checks
+original-stock census and reset. Neither a positive transfer effect nor a win
+is claimed until the actual CUDA experiment has been run.
