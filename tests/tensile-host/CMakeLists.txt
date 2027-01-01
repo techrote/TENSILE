@@ -13,3 +13,9 @@ add_executable(tensile-host-pair-placement pair_placement.cpp ../../src/tensile_
 target_compile_definitions(tensile-host-pair-placement PRIVATE TENSILE_RECIPE_ONLY)
 target_include_directories(tensile-host-pair-placement PRIVATE ../../src)
 add_test(NAME tensile-host-pair-placement COMMAND tensile-host-pair-placement)
+
+add_executable(tensile-host-first-repair first_repair.cpp ../../src/tensile_press.cpp)
+target_compile_definitions(tensile-host-first-repair PRIVATE TENSILE_RECIPE_ONLY)
+target_include_directories(tensile-host-first-repair PRIVATE ../../src)
+add_test(NAME tensile-host-first-repair COMMAND tensile-host-first-repair)
+set_tests_properties(tensile-host-first-repair PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../..")
