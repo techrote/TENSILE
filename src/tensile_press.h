@@ -57,7 +57,7 @@ struct RigRecipe {
     float ribTravel=.73f;
     // Built-in Cascade Loadworks comparison: weak, reinforced, no safety net, two-stage relay, relay control.
     int cascadeMode=0;
-    int reboundMode=0; // 0 legacy, 1 dual coupled draw, 2 disconnected far spring bank
+    int reboundMode=0; // 0 legacy, 1 dual coupled draw, 2 disconnected far spring bank, 3 separate preload
     bool lightCounterweight=false, interlock=false;
     LiftSensorRecipe liftSensor{};
     LiftConstructionRecipe liftConstruction{};

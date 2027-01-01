@@ -66,7 +66,7 @@ void validate(const RigRecipe& q){
 namespace {
 // Fixed, independently qualified Stage C fixture. Generic runtime motors and graph editing are later milestones.
 Scene buildRebound(int mode) {
- require(mode>=0&&mode<=2,"Invalid Rebound mode");
+ require(mode>=0&&mode<=3,"Invalid Rebound mode");
  Scene s; s.boxMin={-2.0f,0,-1.1f};s.boxMax={2.2f,1.6f,1.1f};s.substeps=16;s.matCount=8;s.grips={{{-0.66f,.20f,0}}};
  std::array<std::vector<Link>,64> gs; std::vector<uint64_t> used; const float r=.022f,p=.044f;
  auto mat=[&](int i,float density,float stiff,float br,float fric){s.mat[i].density=density;s.mat[i].linkStiffness=stiff;s.mat[i].linkBreak=br;s.mat[i].friction=fric;s.mat[i].linkDamping=.006f;};
@@ -105,6 +105,12 @@ Scene buildRebound(int mode) {
     s.vel.insert(s.vel.end(),baseVel.begin(),baseVel.end());
     s.phase.insert(s.phase.end(),basePhase.begin(),basePhase.end());
     s.source.insert(s.source.end(),baseSource.begin(),baseSource.end());
+    if(mode==3){
+        s.grips[0].center.z=-shift;
+        s.grips.push_back(s.grips[0]);s.grips[1].center.z=shift;
+        for(uint32_t i=n;i<s.phase.size();++i)if((s.phase[i]&255u)==5u)
+            s.phase[i]=(s.phase[i]&~(63u<<10))|heldBy(1);
+    }
     const auto baseLinks=s.links;const auto baseGroups=s.groupStart;
     s.links.clear();s.groupStart={0};
     for(size_t g=1;g<baseGroups.size();++g){
@@ -467,9 +473,9 @@ float advanceShelfTravel(const LiftSensorRecipe& a,const Frame& f){
     return f.interlockTripped?std::min(1.f,f.interlockTravel+1.f/a.shelfTicks):f.interlockTravel;
 }
 RigRecipe reboundRecipe(int mode){
-    require(mode>=0&&mode<=2,"Invalid Rebound mode");
+    require(mode>=0&&mode<=3,"Invalid Rebound mode");
     auto q=builtInRecipe(Chamber::Rebound);q.reboundMode=mode;
-    if(mode){q.name=mode==1?"Twin Rebound - shared draw":"Twin Rebound - far bank disconnected";q.cargoShape[2]*=2;q.boxMin.z-=1.15f;q.boxMax.z+=1.15f;}
+    if(mode){q.name=mode==1?"Twin Rebound - shared draw":mode==2?"Twin Rebound - far bank disconnected":"Twin Rebound - separate preload";q.cargoShape[2]*=2;q.boxMin.z-=1.15f;q.boxMax.z+=1.15f;}
     return q;
 }
 Scene buildRigScene(const RigRecipe& q){
@@ -593,21 +599,22 @@ Vec3 SlingPress::drawPose(float value) const {
     if(chamber_==Chamber::Crane)return cranePose(value,lift_);
     const auto p=recipe_.drawStart,d=recipe_.drawTravel;
     if(chamber_==Chamber::Cascade){const float a=value*pi*.5f;return {p.x+.308f*std::cos(a),p.y-.308f*std::sin(a),p.z};}
+    if(chamber_==Chamber::Rebound&&recipe_.reboundMode==3)return {p.x+d.x*value,p.y+d.y*value,-1.15f};
     if(chamber_==Chamber::Bridge||chamber_==Chamber::Transfer||chamber_==Chamber::Rebound||chamber_==Chamber::Counterweight)return {p.x+d.x*value,p.y+d.y*value,p.z+d.z*value};
     const float stroke=std::min(value/recipe_.slingStroke,1.f);
     return {p.x+d.x*stroke+recipe_.overdrawExtra*std::max(value-recipe_.overdrawStart,0.f),p.y+d.y*stroke,p.z+d.z*stroke};
 }
 void SlingPress::setLift(float value) {
-    if((chamber_==Chamber::Transfer||chamber_==Chamber::Cascade||chamber_==Chamber::Crane) && (frame_.result==Result::Ready||frame_.result==Result::Drawing)) {desiredLift_=std::clamp(value,0.f,1.f);frame_.result=Result::Drawing;}
+    if((chamber_==Chamber::Transfer||chamber_==Chamber::Cascade||chamber_==Chamber::Crane||(chamber_==Chamber::Rebound&&recipe_.reboundMode==3)) && (frame_.result==Result::Ready||frame_.result==Result::Drawing)) {desiredLift_=std::clamp(value,0.f,1.f);frame_.result=Result::Drawing;}
 }
-Vec3 SlingPress::liftPose(float value) const {const auto p=recipe_.liftStart,d=recipe_.liftTravel;if(chamber_==Chamber::Cascade){const float a=value*pi*.5f;return {p.x-.396f*std::cos(a),p.y-.396f*std::sin(a),p.z};}return {p.x+d.x*value,p.y+d.y*value,p.z+d.z*value};}
+Vec3 SlingPress::liftPose(float value) const {if(chamber_==Chamber::Rebound&&recipe_.reboundMode==3){auto p=drawPose(value);p.z=1.15f;return p;}const auto p=recipe_.liftStart,d=recipe_.liftTravel;if(chamber_==Chamber::Cascade){const float a=value*pi*.5f;return {p.x-.396f*std::cos(a),p.y-.396f*std::sin(a),p.z};}return {p.x+d.x*value,p.y+d.y*value,p.z+d.z*value};}
 uint32_t SlingPress::seamLinks() const {
     uint32_t n=0; for(const auto& l:scene_.links) n+=l.material==seam; return n;
 }
 void SlingPress::release() {
     if(frame_.result==Result::Ready || frame_.result==Result::Drawing) {
         if(chamber_==Chamber::Crane&&craneRecovery_){if(!craneGrabbed_)return;sim_.grabEnd();craneGrabbed_=false;craneGrabCount_=0;craneGrabIds_.clear();craneGrabCenter_={};}
-        if(chamber_==Chamber::Rebound)desired_=draw_; // the external actuator stops injecting work
+        if(chamber_==Chamber::Rebound){desired_=draw_;desiredLift_=lift_;} // both external actuators stop injecting work
         frame_.result=Result::Released;
     }
 }
@@ -632,6 +639,10 @@ void SlingPress::advanceRebound() {
     SimParams p;p.boxMin=scene_.boxMin;p.boxMax=scene_.boxMax;p.dt=1.f/(60*scene_.substeps);
     p.sleeping=false;p.reproducible=true;p.airDrag=.02f;p.wallFriction=.025f;
     p.gripCount=1;p.grips[0]=scene_.grips[0];p.grips[0].center=drawPose(draw_);
+    if(recipe_.reboundMode==3){
+        lift_+=std::clamp(desiredLift_-lift_,-1.f/90,1.f/90);
+        p.gripCount=2;p.grips[1]=scene_.grips[1];p.grips[1].center=liftPose(lift_);
+    }
     std::copy_n(scene_.mat,kMaxMaterials,p.mat);
     if(frame_.result==Result::Released){p.mat[6].linkBreak=.0001f;++flight_;}
     sim_.step(p,scene_.substeps);sim_.snapshot(particles_);

@@ -71,6 +71,17 @@ int main(int argc,char** argv) try {
     for(size_t i=0;i<twin.pos.size();++i)require(twin.pos[i].x==cutBank.pos[i].x&&twin.pos[i].y==cutBank.pos[i].y&&twin.pos[i].z==cutBank.pos[i].z,"matched physical twin geometry");
     const auto half=twin.pos.size()/2;
     for(auto l:twin.links)require((l.a<half)==(l.b<half),"no accidental cross-bay links");
+    sceneContract(reboundRecipe(3),550,1008);
+    const auto independent=buildRigScene(reboundRecipe(3));
+    require(independent.grips.size()==2&&independent.source==twin.source&&independent.groupStart==twin.groupStart&&independent.links.size()==twin.links.size(),"split actuators preserve physical stock and topology");
+    unsigned assigned=0;
+    for(size_t i=0;i<twin.pos.size();++i){
+        require(independent.pos[i].x==twin.pos[i].x&&independent.pos[i].y==twin.pos[i].y&&independent.pos[i].z==twin.pos[i].z,"split actuator exact initial geometry");
+        const bool farLatch=i>=half&&(twin.phase[i]&255u)==5u;
+        require(independent.phase[i]==(farLatch?((twin.phase[i]&~(63u<<10))|heldBy(1)):twin.phase[i]),"only far latch assigned to independent grip");assigned+=farLatch;
+    }
+    require(assigned==168&&independent.grips[0].center.z==-1.15f&&independent.grips[1].center.z==1.15f,"exact split grip pivots and latch count");
+    for(size_t i=0;i<twin.links.size();++i){const auto a=twin.links[i],b=independent.links[i];require(a.a==b.a&&a.b==b.b&&a.material==b.material&&a.rest==b.rest,"all native links exact");}
     for(int i=0;i<5;++i)sceneContract(cascadeRecipe(i),320,1536);
     for(bool light:{false,true})sceneContract(counterweightRecipe(light),1470,3696);
     sceneContract(builtInRecipe(Chamber::Crane),585);
