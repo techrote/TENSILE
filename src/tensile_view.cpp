@@ -293,6 +293,11 @@ struct View {
                 else if(k==VK_RETURN)applyWorkshop();
                 else if(k=='Z')stepWorkshopHistory(false);
                 else if(k=='Y')stepWorkshopHistory(true);
+                else if(workshop->isRebound()&&(k==VK_LEFT||k==VK_RIGHT)){
+                    try{workshopStatus=workshop->translateReboundPair(k==VK_LEFT?-1:1)?
+                        L"Both banks shifted; coupling and clearance retained.":L"Pair at authored limit; neither bank moved.";}
+                    catch(const std::exception& e){workshopError(e);}
+                }
             }
             return;
         }
@@ -406,7 +411,7 @@ struct View {
         solid({0,0,w,h},bg);SetBkMode(dc,TRANSPARENT);
         HFONT f=CreateFontW(-15,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
         auto prior=SelectObject(dc,f);
-        label({18,3,w-150,24},reb?L"REBOUND WORKSHOP  /  native initial construction":L"LIFTWORKS WORKSHOP  /  native initial construction",pale);button(inspectorButton(w),L"INSPECT (I)",true);
+        label({18,3,w-150,24},reb?L"REBOUND WORKSHOP  /  LEFT/RIGHT shift pair":L"LIFTWORKS WORKSHOP  /  native initial construction",pale);button(inspectorButton(w),L"INSPECT (I)",true);
         label({18,24,w-18,44},std::to_wstring(scene.pos.size())+L" grains  |  "+std::to_wstring(workshop->active())+L" unpinned  |  "+std::to_wstring(scene.links.size())+L" links  |  "+(reb?L"A/B 275 stock each, independent grips":std::to_wstring(tensile::liftPlatenCount(q))+L" platen A  |  "+std::to_wstring(tensile::liftRelayCount(q))+L" platen B"),teal);
         solid(l.preview,RGB(24,34,39));
         // The preview is the actual generated CPU scene, projected at its centre

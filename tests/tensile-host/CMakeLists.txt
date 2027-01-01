@@ -8,3 +8,8 @@ target_include_directories(tensile-host-contract PRIVATE ../../src)
 enable_testing()
 add_test(NAME tensile-host-contract COMMAND tensile-host-contract "${CMAKE_CURRENT_SOURCE_DIR}/../../examples/tensile/dual-net.tensile")
 
+
+add_executable(tensile-host-pair-placement pair_placement.cpp ../../src/tensile_press.cpp)
+target_compile_definitions(tensile-host-pair-placement PRIVATE TENSILE_RECIPE_ONLY)
+target_include_directories(tensile-host-pair-placement PRIVATE ../../src)
+add_test(NAME tensile-host-pair-placement COMMAND tensile-host-pair-placement)

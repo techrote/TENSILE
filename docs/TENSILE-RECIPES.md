@@ -237,3 +237,9 @@ The final Copy spring layout row uses B>A or A>B to copy the six native
 local restoring-column switches in one undoable edit. Matched banks are a
 no-op; positions, crossed rows and material stiffness are retained. See
 [G10 evidence](TENSILE-G10-SPRING-COPY-20270101-1337.md).
+
+In the Rebound Workshop, Left/Right arrow keys translate both banks together
+by 0.10 m in Z. The entire draft step is refused if either bank would
+exceed the authored range; the existing minimum gap remains enforced.
+One undo or redo restores the corresponding pair. In the section inspector
+the arrows continue moving the inspection planes, not the model.

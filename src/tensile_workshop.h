@@ -100,6 +100,23 @@ public:
     }
     bool isRebound() const {return q_.kind==Chamber::Rebound;}
     std::string encoded() const {return encode(q_);}
+    // Move the entire coupled pair, not either bank independently. Reject a
+    // blocked step rather than clamp one bank and silently change clearance.
+    bool translateReboundPair(int direction){
+        if(!isRebound()||(direction!=1&&direction!=-1))return false;
+        auto next=q_;auto& c=next.reboundLayout.centers;
+        const float delta=.10f*direction;
+        c[0]+=delta;c[1]+=delta;
+        // The minimum valid gap is represented by two floats. A translated
+        // pair may round a fraction of an ulp below that strict native limit.
+        if(c[1]-c[0]<2.30f){
+            const double minB=double(c[0])+double(2.30f);
+            c[1]=float(minB);
+            if(double(c[1])<minB)c[1]=std::nextafter(c[1],4.f);
+        }
+        if(c[0]<-3.5f||c[1]>3.5f||c[1]-c[0]<2.30f)return false;
+        return replace(next);
+    }
     bool adjust(ReboundField field,int direction){
         if(!isRebound()||(direction!=1&&direction!=-1))return false;
         auto next=q_;auto& r=next.reboundLayout;
