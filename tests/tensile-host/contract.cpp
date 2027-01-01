@@ -64,6 +64,13 @@ int main(int argc,char** argv) try {
     auto authored=loadRecipe(argv[1]);require(authored.catchNet&&authored.name=="Twin-Net Catchworks","authored fixture");
     sceneContract(authored,64);
     sceneContract(builtInRecipe(Chamber::Rebound),275,504);
+    sceneContract(reboundRecipe(1),550,1008);sceneContract(reboundRecipe(2),550,1008);
+    const auto twin=buildRigScene(reboundRecipe(1)),cutBank=buildRigScene(reboundRecipe(2));
+    require(twin.pos.size()==7920&&twin.links.size()==49366&&twin.grips.size()==1,"twin spring banks have independent stock with one shared draw grip");
+    require(twin.phase==cutBank.phase&&twin.source==cutBank.source&&twin.pos.size()==cutBank.pos.size()&&twin.links.size()-cutBank.links.size()==48,"disconnected bay removes exactly its 48 restoring springs, not its stock");
+    for(size_t i=0;i<twin.pos.size();++i)require(twin.pos[i].x==cutBank.pos[i].x&&twin.pos[i].y==cutBank.pos[i].y&&twin.pos[i].z==cutBank.pos[i].z,"matched physical twin geometry");
+    const auto half=twin.pos.size()/2;
+    for(auto l:twin.links)require((l.a<half)==(l.b<half),"no accidental cross-bay links");
     for(int i=0;i<5;++i)sceneContract(cascadeRecipe(i),320,1536);
     for(bool light:{false,true})sceneContract(counterweightRecipe(light),1470,3696);
     sceneContract(builtInRecipe(Chamber::Crane),585);

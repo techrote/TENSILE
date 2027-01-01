@@ -57,6 +57,7 @@ struct RigRecipe {
     float ribTravel=.73f;
     // Built-in Cascade Loadworks comparison: weak, reinforced, no safety net, two-stage relay, relay control.
     int cascadeMode=0;
+    int reboundMode=0; // 0 legacy, 1 dual coupled draw, 2 disconnected far spring bank
     bool lightCounterweight=false, interlock=false;
     LiftSensorRecipe liftSensor{};
     LiftConstructionRecipe liftConstruction{};
@@ -70,6 +71,7 @@ struct RigRecipe {
 RigRecipe builtInRecipe(Chamber kind);
 RigRecipe workshopRecipe();
 RigRecipe cascadeRecipe(int mode=0);
+RigRecipe reboundRecipe(int mode=0);
 RigRecipe counterweightRecipe(bool light=false,bool interlock=false);
 RigRecipe loadRecipe(const std::filesystem::path& file);
 std::string encodeLiftworksRecipe(const RigRecipe& recipe);
